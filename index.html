@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>YOKUŞ: SONUNA KADAR</title>
 <meta name="claude:search" content="Yokuş: Sonuna Kadar, yokuş aşağı uzanan bir şehir caddesinde üstüne gelen arabalardan, kamyonlardan, kolilerden ve düşen eşyalardan kaçtığın sonsuz bir 3D arcade hayatta kalma oyunu. Klavye veya dokunmatik joystick ile sağa-sola, ileri-geri koşup çarpmadan en uzun süre dayanmaya çalışırsın. Gerçekçi, sinematik bir Three.js şehir sahnesi (güneşli ve yağmurlu hava); süre sayacı, rekor ve seviye sistemi var. Endless runner / dodge oyunu.">
+<meta name="description" content="Yokuş aşağı gelen trafikten kaç, kıl payı geçişlerle puan topla, sonuna kadar dayan.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="YOKUŞ">
+<meta property="og:title" content="YOKUŞ: SONUNA KADAR">
+<meta property="og:description" content="Yokuş aşağı gelen trafikten kaç. Ne kadar dayanabilirsin?">
+<meta property="og:url" content="https://dgcnrsln.github.io/yokus/">
+<meta property="og:image" content="https://dgcnrsln.github.io/yokus/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="tr_TR">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;800;900&family=JetBrains+Mono:wght@700;800&family=Anton&family=Barlow+Condensed:wght@600;700&family=Lobster&family=Montserrat:wght@600;800&family=Oswald:wght@600&family=Pacifico&family=Playfair+Display:wght@800&display=swap" rel="stylesheet">
@@ -20,7 +31,7 @@ LAYOUT: full-bleed canvas, centred signboard panels, HUD pinned top, touch joyst
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:#87b8e0;font-family:Nunito,"Segoe UI",system-ui,sans-serif;color:var(--w);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));z-index:10;overflow:auto}
+.screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;align-items:safe center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));z-index:10;overflow:auto}
 .screen.on{display:flex}
 .dim{background:radial-gradient(ellipse at center,rgba(20,18,40,.25),rgba(20,18,40,.7))}
 .panel{width:min(520px,100%);background:linear-gradient(180deg,#2a2c3d,#1d1f2b);border:4px solid var(--ink);border-radius:22px;box-shadow:0 10px 0 #0d0e16,0 24px 60px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.08);padding:26px 24px 22px;text-align:center;position:relative;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
@@ -28,7 +39,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#87b8e0;font-family:Nu
 .logo{font-family:"Baloo 2",Impact,sans-serif;font-weight:800;line-height:.9;margin:0 0 6px;transform:rotate(-4deg) skewX(-6deg)}
 .logo .big{display:block;font-size:clamp(64px,16vw,112px);color:var(--y);letter-spacing:2px;text-shadow:0 4px 0 var(--o),0 8px 0 #c2361a,0 12px 0 var(--ink),0 18px 26px rgba(0,0,0,.45);-webkit-text-stroke:3px var(--ink);paint-order:stroke fill}
 .logo .sub{display:inline-block;margin-top:14px;font-size:clamp(22px,5.5vw,32px);background:var(--o);color:#fff;padding:4px 16px 6px;border:3px solid var(--ink);border-radius:10px;box-shadow:0 5px 0 var(--ink);-webkit-text-stroke:0}
-.menu-wrap{display:flex;flex-direction:column;align-items:center;gap:18px;width:min(560px,100%)}
+.menu-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(560px,100%)}
 .btn{font-family:"Baloo 2",Impact,sans-serif;font-weight:800;font-size:26px;letter-spacing:1px;color:var(--ink);background:var(--y);border:4px solid var(--ink);border-radius:16px;padding:12px 28px;min-height:56px;cursor:pointer;box-shadow:0 6px 0 var(--ink);transition:transform .08s,box-shadow .08s,filter .15s;touch-action:manipulation}
 .btn:hover{filter:brightness(1.08)}
 .btn:active{transform:translateY(4px);box-shadow:0 2px 0 var(--ink)}
@@ -52,9 +63,9 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 /* HUD */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5;display:none}
 #hud.on{display:block}
-.timer{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-family:"JetBrains Mono",monospace;font-weight:800;font-size:clamp(30px,7vw,48px);color:#fff;background:rgba(29,31,43,.78);border:3px solid var(--ink);border-radius:16px;padding:4px 18px;text-shadow:0 3px 0 rgba(0,0,0,.4);white-space:nowrap;transition:color .3s,background .3s}
+.timer{font-family:"JetBrains Mono",monospace;font-weight:800;font-size:clamp(30px,7vw,48px);color:#fff;background:rgba(29,31,43,.78);border:3px solid var(--ink);border-radius:16px;padding:4px 18px;text-shadow:0 3px 0 rgba(0,0,0,.4);white-space:nowrap;transition:color .3s,background .3s}
 .timer.rec{color:var(--y);background:rgba(255,90,44,.88);animation:recpulse .5s ease-in-out 3}
-@keyframes recpulse{50%{transform:translateX(-50%) scale(1.12)}}
+@keyframes recpulse{50%{transform:scale(1.12)}}
 .hud-l,.hud-r{position:absolute;top:max(14px,env(safe-area-inset-top));background:rgba(29,31,43,.78);border:3px solid var(--ink);border-radius:12px;padding:6px 12px;font-weight:900;font-size:14px}
 .hud-l{left:12px}.hud-r{right:62px}
 .hud-l b,.hud-r b{display:block;font-family:"JetBrains Mono",monospace;font-size:18px;color:var(--y)}
@@ -99,8 +110,51 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 .vol input::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--y);border:3px solid var(--ink)}
 .vol input:focus-visible{outline:3px solid #fff;outline-offset:-4px;border-radius:12px}
 @media(max-width:420px){.vol{grid-template-columns:96px 1fr 46px;gap:8px;font-size:14px}}
+/* puan, kıl payı, görev */
+.topc{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
+.score{display:flex;align-items:center;gap:8px;background:rgba(29,31,43,.78);border:3px solid var(--ink);border-radius:12px;padding:2px 12px;font-weight:900;font-size:14px;position:relative;overflow:hidden;white-space:nowrap}
+.score b{font-family:"JetBrains Mono",monospace;font-size:18px;color:var(--y)}
+.score em{font:800 18px "Baloo 2",sans-serif;color:#fff;opacity:.45}
+.score.hot em{color:var(--y);opacity:1}
+.score i{position:absolute;left:0;bottom:0;height:3px;background:var(--y);width:0}
+.pop{position:absolute;transform:translate(-50%,-100%);font:800 clamp(24px,5vw,36px)/1 "Baloo 2",sans-serif;color:#fff;-webkit-text-stroke:2px var(--ink);paint-order:stroke fill;text-shadow:0 3px 0 var(--ink);white-space:nowrap;text-align:center;animation:popup .95s ease-out forwards}
+.pop small{display:block;font-size:.8em;color:var(--y);white-space:pre}
+@keyframes popup{0%{opacity:0;transform:translate(-50%,-70%) scale(.6)}15%{opacity:1;transform:translate(-50%,-105%) scale(1.12)}30%{transform:translate(-50%,-110%) scale(1)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-165%)}}
+#near{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 130px rgba(255,210,63,.6)}
+#near.go{animation:near .5s ease-out}
+@keyframes near{0%{opacity:1}100%{opacity:0}}
+#banner{position:fixed;z-index:12;left:12px;top:max(100px,calc(env(safe-area-inset-top) + 88px));transform:translateX(-110%);opacity:0;pointer-events:none;background:var(--y);color:var(--ink);border:4px solid var(--ink);border-radius:14px;box-shadow:0 5px 0 var(--ink);padding:6px 18px;font-weight:800;font-size:15px;max-width:min(300px,70vw);transition:transform .3s,opacity .3s}
+#banner.on{opacity:1;transform:none}
+#over .row{gap:10px;flex-wrap:nowrap}#over .btn{font-size:20px;padding:10px 16px;white-space:nowrap}#over .panel{padding-top:20px;padding-bottom:20px}#over .go-grid{margin:12px 0}
+@media(max-width:560px){#over .row{flex-wrap:wrap}#banner{top:max(150px,calc(env(safe-area-inset-top) + 142px))}}
+#banner b{display:block;font-family:"Baloo 2",sans-serif;font-size:20px;line-height:1.2}
+.quests{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px;text-align:left}
+.q{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline;background:#14151f;border-radius:10px;padding:8px 12px;font-weight:800;font-size:15px}
+.q b{font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--y);white-space:nowrap}
+.qbar{grid-column:1/-1;height:6px;border-radius:4px;background:#3a3d52;overflow:hidden}.qbar i{display:block;height:100%;background:var(--o)}
+.q.ok .qbar i{background:var(--g)}
+#oQuests{margin:0 0 16px;gap:6px}#oQuests .q{font-size:14px;padding:6px 12px}
+.fit-title{font:800 22px "Baloo 2",sans-serif;color:var(--y);margin:16px 0 8px}
+.fits{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.fit{font:800 14px Nunito,sans-serif;color:#fff;background:#3a3d52;border:3px solid var(--ink);border-radius:12px;padding:8px 4px;cursor:pointer;display:grid;justify-items:center;gap:2px}
+.fit i{width:38px;height:44px;border-radius:9px;border:2px solid var(--ink);background:linear-gradient(var(--t) 62%,var(--b) 62%)}
+.fit i.p1{background:linear-gradient(transparent 62%,var(--b) 62%),repeating-linear-gradient(var(--t) 0 5px,var(--a) 5px 8px)}
+.fit i.p2{background:linear-gradient(transparent 16%,var(--a) 16% 25%,transparent 25% 40%,var(--a) 40% 49%,transparent 49% 62%,var(--b) 62%),var(--t)}
+.fit small{font-size:12px;opacity:.85}
+.fit[aria-pressed=true]{border-color:var(--y)}
+.fit:disabled{cursor:default}.fit:disabled i{filter:brightness(.5) saturate(.8)}.fit:disabled span{opacity:.6}
+.fit:focus-visible,#shLink:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.sh{width:min(720px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:center}
+.sh img{width:100%;height:auto;border-radius:14px;border:3px solid var(--ink);-webkit-user-select:auto;user-select:auto}
+.sh-act{display:grid;gap:12px}.sh-act .btn{text-decoration:none;text-align:center}.sh-act [hidden]{display:none}
+#shLink{width:100%;font:700 13px "JetBrains Mono",monospace;padding:10px;border-radius:10px;border:2px solid var(--ink);background:#14151f;color:#fff;-webkit-user-select:text;user-select:text}
+.dare{background:var(--o);border:3px solid var(--ink);border-radius:12px;padding:6px 16px;font-weight:900;text-align:center}
+.o-target{font-weight:900;color:var(--y);margin-top:4px}.o-target:empty{display:none}
+[data-dlg=quest] #menu{visibility:hidden;overflow:hidden}
+@media(min-width:1150px){#quest{justify-content:flex-start;padding-left:4vw;background:linear-gradient(90deg,rgba(20,18,40,.6),transparent 60%)}#quest .panel{width:min(480px,36vw)}}
+@media(max-width:560px){.sh{grid-template-columns:1fr}.sh img{width:62%;margin:auto}}
 #err{display:none;font-family:Nunito,sans-serif;font-size:15px;color:#fff;max-width:420px;text-align:center}
-@media(max-width:600px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.timer{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
+@media(max-width:600px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.topc{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
 @media(prefers-reduced-motion:reduce){.btn.play,.newrec{animation:none}}
 </style>
 </head>
@@ -110,7 +164,8 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 
 <div id="hud">
   <div class="hud-l">SEVİYE <b id="hLvl">1</b><div class="lvl-bar"><i id="hLvlBar"></i></div></div>
-  <div class="timer" id="hTime">00:00.000</div>
+  <div id="near"></div>
+  <div class="topc"><div class="timer" id="hTime">00:00.000</div><div class="score" id="score">PUAN <b id="hPts">0</b><em id="hCombo">x1</em><i id="hComboBar"></i></div></div>
   <div class="hud-r">REKOR <b id="hBest">00:00.000</b></div>
   <button id="pauseBtn" aria-label="Duraklat">❚❚</button>
   <div class="hint" id="hint">Hareket: <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> · İleri-geri: <kbd>W</kbd><kbd>S</kbd> · Duraklat: <kbd>P</kbd></div>
@@ -121,7 +176,9 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 <section class="screen dim" id="menu">
   <div class="menu-wrap">
     <h1 class="logo"><span class="big">YOKUŞ</span><span class="sub">SONUNA KADAR</span></h1>
+    <div class="dare" id="dare" hidden></div>
     <button class="btn play" id="playBtn">OYNA</button>
+    <button class="btn sec" id="qBtn">Görevler</button>
     <div class="stats">
       <div class="stat"><b id="mBest">—</b><span>En iyi rekor</span></div>
       <div class="stat"><b id="mLast">—</b><span>Son oyun</span></div>
@@ -134,6 +191,8 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
         <li><kbd>A</kbd> <kbd>D</kbd> veya <kbd>←</kbd> <kbd>→</kbd>: sola / sağa kaç.</li>
         <li><kbd>W</kbd> <kbd>S</kbd> veya <kbd>↑</kbd> <kbd>↓</kbd>: ileri / geri hareket et.</li>
         <li>Telefonda: ekranın herhangi bir yerine dokunup sürükle — sanal joystick çıkar.</li>
+        <li>Araçların <b>kıl payı</b> yanından geç ya da son anda kaç: puan kazanırsın, art arda yaparsan çarpan x5'e kadar çıkar.</li>
+        <li>Görevleri tamamla, yeni kıyafetler aç.</li>
         <li>Yerdeki <b style="color:#ff5a2c">kırmızı halka</b> yukarıdan bir şey düşeceğini gösterir.</li>
         <li>Süre ilerledikçe trafik hızlanır ve yoğunlaşır. Ne kadar dayanırsan skorun o kadar yüksek!</li>
         <li><kbd>P</kbd> / <kbd>Esc</kbd>: duraklat.</li>
@@ -172,13 +231,16 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
     <div class="newrec" id="newRec">★ YENİ REKOR! ★</div>
     <div class="go-time" id="oTime">00:00.000</div>
     <div class="go-lbl">hayatta kaldın</div>
+    <div class="o-target" id="oTarget"></div>
     <div class="go-grid">
       <div class="stat"><b id="oBest">—</b><span>En iyi rekor</span></div>
       <div class="stat"><b id="oLvl">1</b><span>Ulaşılan seviye</span></div>
-      <div class="stat"><b id="oGames">0</b><span>Oynanan oyun</span></div>
+      <div class="stat"><b id="oPts">0</b><span id="oPtsL">Puan</span></div>
     </div>
+    <ul class="quests" id="oQuests"></ul>
     <div class="row">
       <button class="btn" id="againBtn">TEKRAR OYNA</button>
+      <button class="btn sec" id="shareBtn">Paylaş</button>
       <button class="btn sec" id="oMenuBtn">Ana Menü</button>
     </div>
   </div>
@@ -197,6 +259,30 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
       <button class="btn small" id="musBtn" aria-pressed="true">Müzik: Açık</button>
     </div>
     <div class="row" style="margin-top:16px"><button class="btn sec" id="audClose">Tamam</button></div>
+  </div>
+</section>
+<div id="banner" role="status"></div>
+<section class="screen dim" id="quest" role="dialog" aria-modal="true" aria-labelledby="qTitle" style="z-index:15">
+  <div class="panel">
+    <h2 class="go-title aud-title" id="qTitle">GÖREVLER <span id="qStars"></span></h2>
+    <ul class="quests" id="qList"></ul>
+    <h3 class="fit-title">Kıyafetler</h3>
+    <div class="fits" id="fits"></div>
+    <div class="row" style="margin-top:16px"><button class="btn sec" id="qClose">Tamam</button></div>
+  </div>
+</section>
+<section class="screen dim" id="share" role="dialog" aria-modal="true" aria-label="Skorunu paylaş" style="z-index:15">
+  <div class="panel sh">
+    <img id="shImg" alt="Skor kartın" width="1080" height="1350">
+    <div class="sh-act">
+      <h2 class="go-title aud-title">PAYLAŞ</h2>
+      <button class="btn" id="shNative">Paylaş</button>
+      <a class="btn sec" id="shWa" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="btn sec" id="shSave" download="yokus-skor.jpg">Görseli indir</a>
+      <button class="btn sec" id="shCopy">Bağlantıyı kopyala</button>
+      <input id="shLink" readonly aria-label="Meydan okuma bağlantısı">
+      <button class="btn small" id="shClose">Kapat</button>
+    </div>
   </div>
 </section>
 <canvas id="confetti"></canvas>

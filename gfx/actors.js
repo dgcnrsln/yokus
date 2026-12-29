@@ -83,10 +83,12 @@ export function createActors({ cars, props, man, core, lite }) {
 
   /* ---- Karakter: iskelet animasyonlu model ---- */
   // ceket ve pantolona yolda seçilebilen bir renk ver (ten, gömlek ve saç korunur)
-  const dress = (m) => { const f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBY;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBY = position.y;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBY;').replace('#include <map_fragment>', `#include <map_fragment>
+  const cloth = { uTop: { value: new THREE.Color(0.52, 0.135, 0.04) }, uBot: { value: new THREE.Color(0.10, 0.12, 0.17) }, uAcc: { value: new THREE.Color(1, 1, 1) }, uPat: { value: 0 } };
+  const dress = (m) => { const f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); Object.assign(s.uniforms, cloth); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBY;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBY = position.y;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBY; uniform vec3 uTop, uBot, uAcc; uniform float uPat;').replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), l = dot(c, vec3(0.333)); float k = smoothstep(0.55, 0.35, (mx - mn) / max(mx, 0.001) * step(c.b, c.r)) * smoothstep(0.42, 0.25, l) * smoothstep(1.60, 1.56, vBY) * step(0.09, vBY);
-        vec3 cloth = vBY > 0.845 ? vec3(0.52, 0.135, 0.04) : vec3(0.10, 0.12, 0.17); diffuseColor.rgb = mix(c, cloth * (0.35 + l * 6.0), k); }`); };
+        vec3 top = uTop; if (uPat > 1.5) top = mix(top, uAcc, step(abs(vBY - 1.08), 0.03) + step(abs(vBY - 1.24), 0.03)); else if (uPat > 0.5) top = mix(top, uAcc, smoothstep(0.42, 0.5, abs(fract(vBY * 11.0) - 0.5) * 2.0 - 0.1));
+        vec3 cloth = vBY > 0.845 ? top : uBot; diffuseColor.rgb = mix(c, cloth * (0.35 + l * 6.0), k); }`); };
     m.customProgramCacheKey = () => 'dress'; };
   const root = new THREE.Group(), model = man.scene; root.add(model);
   model.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (!o.material.userData.w) { o.material.userData.w = 1; o.material.roughness = 0.78; wetify(o.material, 0.4); dress(o.material); } } });
@@ -111,6 +113,7 @@ export function createActors({ cars, props, man, core, lite }) {
   const thigh = { L: [bone.Upper_Leg_L, bone.Lower_Leg_L], R: [bone.Upper_Leg_R, bone.Lower_Leg_R] }, tv = new THREE.Vector3();
   const hero = {
     root, mixer, bone, st,
+    wear(o) { if (o.raw) { cloth.uTop.value.setRGB(0.52, 0.135, 0.04); cloth.uBot.value.setRGB(0.10, 0.12, 0.17); } else { cloth.uTop.value.set(o.top); cloth.uBot.value.set(o.bot); } cloth.uAcc.value.set(o.acc); cloth.uPat.value = o.pat; },
     update(dt, mode, speed, pl) {
       if (dt <= 0) return; st.t += dt;
       all.forEach((b, n) => b.quaternion.copy(rest[n])); // işlenen katmanı geri al, klip temiz uygulansın

@@ -4,6 +4,8 @@ import { createCore, createAutoQuality, TIERS, U } from './gfx/core.js';
 import { createCity, loadCityTextures } from './gfx/city.js';
 import { SIGN_FONTS } from './gfx/signs.js';
 import { createActors } from './gfx/actors.js';
+import { createQuests, OUTFITS } from './quests.js';
+import { drawCard, shortTime } from './card.js';
 
 /* =========================================================================
    YOKUŞ: SONUNA KADAR — sonsuz yokuş hayatta kalma oyunu
@@ -251,7 +253,14 @@ const G_ = {
   last: parseFloat(store.get('yokus_last', '-1')),
   games: parseInt(store.get('yokus_games', '0'), 10) || 0,
   recFlag: false, crashT: 0, overAt: 0, menuT: 0, hintT: 0,
+  pts: 0, nears: 0, trucks: 0, combo: 0, maxCombo: 1, comboT: 0, slow: 0, slowCd: 0, wantShot: false,
+  pbest: parseInt(store.get('yokus_pbest', '0'), 10) || 0,
 };
+const SITE = 'https://dgcnrsln.github.io/yokus/';
+const quests = createQuests(store);
+actors.hero.wear(quests.outfit);
+// arkadaş bağlantısı: ?hedef=84.12 (saniye)
+const target = (() => { const v = parseFloat(new URLSearchParams(location.search).get('hedef')); return v >= 1 && v <= 3600 ? v : 0; })();
 
 function makeCand(key, lane, zOff = 0) {
   const def = TYPES[key];
@@ -401,6 +410,30 @@ function checkCollision() {
     if (Math.abs(o.x - player.x) < hw + P_HW && Math.abs(o.z - player.z) < hd + P_HD) return o;
   }
   return null;
+}
+
+/* ---------------- Kıl payı geçiş ----------------
+   Hareketli bir engel oyuncunun yanından geçerken yan boşluğun en küçüğü tutulur; araç tamamen
+   geçtiğinde boşluk NEAR_GAP'ten azsa ya da son anda yolundan çekildiyse ödül verilir.
+   Çarpışma kutularını ve rekor süresini etkilemez. */
+const NEAR_GAP = 0.7, LAST_T = 0.3, COMBO_T = 6, COMBO_MAX = 5;
+function trackNear(dt) {
+  G_.comboT = Math.max(0, G_.comboT - dt); if (G_.comboT === 0) G_.combo = 0;
+  for (const o of obstacles) {
+    if (o.nearDone || (o.kind !== 'vehicle' && o.kind !== 'roll')) continue;
+    const gap = Math.abs(o.x - player.x) - (o.w / 2) * 0.86 - P_HW, reach = (o.l / 2) * 0.9 + P_HD, dz = player.z - o.z;
+    if (dz < -reach) { o.nearDone = true; if (o.late || o.gap < NEAR_GAP) nearMiss(o); continue; }
+    if (dz <= reach) o.gap = Math.min(o.gap ?? 9, gap);
+    else if (gap < 0 && (dz - reach) / o.v < LAST_T) o.late = true;
+  }
+}
+function nearMiss(o) {
+  G_.combo = Math.min(COMBO_MAX, G_.combo + 1); G_.maxCombo = Math.max(G_.maxCombo, G_.combo); G_.comboT = COMBO_T;
+  const add = (o.late ? 150 : 100) * G_.combo;
+  G_.pts += add; G_.nears++; if (o.key === 'truck') G_.trucks++;
+  if (G_.slowCd <= 0) { G_.slow = 0.42; G_.slowCd = 2.5; }
+  Sfx.near(G_.combo);
+  popNear(o.late ? 'SON ANDA!' : 'KIL PAYI!', add, G_.combo);
 }
 
 /* ---------------- Parçacıklar ---------------- */
@@ -603,6 +636,7 @@ const Sfx = (() => {
       [523, 741, 1046, 1397, 1870].forEach((f, i) => tone('square', f, f * 0.93, 0.45 + i * 0.08, 0.05, null, i * 0.02));
       nz(0.6, 0.25, 'highpass', 5000, 9000, 1, null, 0.05);
     },
+    near(c) { const f = 620 * Math.pow(1.122, c - 1); tone('triangle', f, f * 1.5, 0.12, 0.2); tone('triangle', f * 1.5, f * 1.5, 0.2, 0.16, null, 0.08); },
     level() { tone('triangle', 660, 660, 0.12, 0.25); tone('triangle', 990, 990, 0.25, 0.25, null, 0.12); },
     recordPing() { [880, 1175, 1568].forEach((f, i) => tone('triangle', f, f, 0.18, 0.22, null, i * 0.08)); },
     fanfare() {
@@ -632,7 +666,7 @@ const keys = new Set();
 const joy = { on: false, id: null, ox: 0, oy: 0, x: 0, y: 0 };
 const KEYMAP = { KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd' };
 window.addEventListener('keydown', (e) => {
-  if (audioOpen()) { if (e.code === 'Escape') { e.preventDefault(); closeAudio(); } return; }
+  if (dlg) { if (e.code === 'Escape') { e.preventDefault(); closeDlg(); } return; }
   if (KEYMAP[e.code]) { keys.add(KEYMAP[e.code]); if (G_.state === 'playing') e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === 'KeyP' || e.code === 'Escape') {
@@ -767,21 +801,92 @@ flashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointe
 document.body.appendChild(flashEl);
 function flash(color = '#fff') { flashEl.style.transition = 'none'; flashEl.style.background = color; flashEl.style.opacity = '0.75'; void flashEl.offsetWidth; flashEl.style.transition = 'opacity .6s'; flashEl.style.opacity = '0'; }
 
+/* ---------------- Kıl payı yazısı, görevler, paylaşım ---------------- */
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+const nf = (n) => n.toLocaleString('tr-TR');
+const popV = new THREE.Vector3();
+function popNear(txt, add, combo) {
+  popV.set(player.x, h(player.z) + 2.3, player.z).project(camera);
+  const e = el('div', 'pop', txt); e.append(el('small', '', `+${nf(add)}${combo > 1 ? `  x${combo}` : ''}`));
+  e.style.left = clamp((popV.x + 1) * 50, 16, 84) + '%'; e.style.top = clamp((1 - popV.y) * 50, 24, 80) + '%';
+  for (const old of ui.hud.querySelectorAll('.pop')) old.remove();
+  ui.hud.append(e); e.addEventListener('animationend', () => e.remove());
+  const n = $('near'); n.classList.remove('go'); void n.offsetWidth; n.classList.add('go');
+}
+const banners = []; let bannerT = 0;
+function banner(title, sub) { banners.push([title, sub]); }
+function tickBanner(dt) {
+  if ((bannerT -= dt) > 0) return; const b = $('banner');
+  if (!banners.length) { b.classList.remove('on'); bannerT = 0; return; }
+  const [t, s] = banners.shift(); b.replaceChildren(el('b', '', t), el('span', '', s)); b.classList.add('on'); bannerT = 2.8;
+}
+function checkQuests(extra) {
+  for (const { q, outfit } of quests.update({ near: G_.nears, time: G_.t, combo: G_.maxCombo, pts: G_.pts, truck: G_.trucks, rain: wet === 1 ? G_.t : 0, ...extra })) {
+    banner('★ Görev tamam', q.text); if (outfit) banner('Yeni kıyafet açıldı', outfit.name);
+    if (G_.state === 'playing') Sfx.recordPing();
+  }
+}
+function questRow(q) {
+  const ok = quests.isDone(q), v = Math.floor(quests.value(q)), li = el('li', ok ? 'q ok' : 'q');
+  const show2 = (n) => (q.sec && q.goal >= 60 ? fmt(n).slice(1, 5) : nf(n));
+  const bar = el('i'); bar.style.width = `${clamp(v / q.goal, 0, 1) * 100}%`; const tr = el('div', 'qbar'); tr.append(bar);
+  li.append(el('span', 'qt', q.text), el('b', '', ok ? '★ Tamam' : `${show2(v)}/${show2(q.goal)}`), tr); return li;
+}
+function refreshQuests() {
+  const n = quests.stars;
+  $('qBtn').textContent = `Görevler  ★ ${n}`;
+  $('qStars').textContent = `★ ${n}`;
+  const rows = quests.active.map(questRow); $('qList').replaceChildren(...(rows.length ? rows : [el('li', 'q ok', 'Bütün görevleri tamamladın!')]));
+  $('oQuests').replaceChildren(...quests.active.map(questRow));
+  $('fits').replaceChildren(...OUTFITS.map((o) => {
+    const open = quests.unlocked(o), b = el('button', 'fit'); b.disabled = !open; b.setAttribute('aria-pressed', String(quests.outfit === o));
+    const s = el('i', 'p' + o.pat); s.style.setProperty('--t', o.top); s.style.setProperty('--b', o.bot); s.style.setProperty('--a', o.acc);
+    b.append(s, el('span', '', o.name), el('small', '', !open ? `${o.need} ★ gerekli` : quests.outfit === o ? 'Üstünde' : 'Giy'));
+    b.addEventListener('click', () => { Sfx.click(); quests.wear(o.id); actors.hero.wear(o); refreshQuests(); $('fits').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); }); return b;
+  }));
+}
+// çarpmadan hemen sonraki kare: çizimden hemen sonra, aynı kare içinde kopyalanmalı
+let shot = null, cardBlob = null, cardUrl = '';
+function takeShot() {
+  const w = canvas.width, hh = canvas.height, k = Math.min(1, 1350 / hh); shot ||= document.createElement('canvas');
+  shot.width = Math.round(w * k); shot.height = Math.round(hh * k); shot.getContext('2d').drawImage(canvas, 0, 0, shot.width, shot.height);
+}
+const shareLink = () => `${SITE}?hedef=${(Math.floor(G_.last * 100) / 100).toFixed(2)}`;
+const shareText = () => `YOKUŞ: SONUNA KADAR oyununda ${shortTime(G_.last)} dayandım. Geçebilir misin?`;
+async function openShare() {
+  const card = drawCard(shot, { t: G_.last, level: G_.level, pts: G_.pts, nears: G_.nears, isNew: G_.isNew, site: SITE });
+  cardBlob = await new Promise((r) => card.toBlob(r, 'image/jpeg', 0.9)); if (G_.state !== 'over' || !cardBlob) return;
+  if (cardUrl) URL.revokeObjectURL(cardUrl); cardUrl = URL.createObjectURL(cardBlob);
+  $('shImg').src = $('shSave').href = cardUrl; $('shLink').value = shareLink(); $('shCopy').textContent = 'Bağlantıyı kopyala';
+  $('shWa').href = `https://wa.me/?text=${encodeURIComponent(`${shareText()} ${shareLink()}`)}`;
+  $('shNative').hidden = !navigator.share; openDlg('share', $('shareBtn'), $('shClose'));
+}
 function btn(id, fn) { $(id).addEventListener('click', (e) => { Sfx.init(); Sfx.click(); fn(e); e.currentTarget.blur(); }); }
 btn('playBtn', () => startGame());
 btn('againBtn', () => startGame());
+btn('qBtn', () => { refreshQuests(); openDlg('quest', $('qBtn'), $('qClose')); });
+btn('shareBtn', () => { openShare(); });
+btn('shNative', async () => {
+  const file = new File([cardBlob], 'yokus-skor.jpg', { type: 'image/jpeg' }), d = { text: shareText(), url: shareLink() };
+  try { await navigator.share(navigator.canShare?.({ ...d, files: [file] }) ? { ...d, files: [file] } : d); } catch (e) { /* vazgeçildi */ }
+});
+btn('shCopy', async () => {
+  const f = $('shLink'); let ok = false;
+  try { await navigator.clipboard.writeText(f.value); ok = true; } catch (e) { f.select(); try { ok = document.execCommand('copy'); } catch (e2) { /* yok say */ } }
+  $('shCopy').textContent = ok ? 'Kopyalandı' : 'Bağlantıyı elle kopyala';
+});
 btn('oMenuBtn', () => toMenu());
 btn('pMenuBtn', () => toMenu());
 btn('resumeBtn', () => resumeGame());
 btn('pauseBtn', () => { if (G_.state === 'playing') pauseGame(); });
 btn('sndBtn', () => { Sfx.toggleSound(); refreshMenu(); });
 btn('musBtn', () => { Sfx.toggleMusic(); refreshMenu(); });
-const audioOpen = () => $('audio').classList.contains('on');
-let audioFrom = null;
-function closeAudio() { show($('audio'), false); audioFrom?.focus({ preventScroll: true }); audioFrom = null; }
-for (const id of ['audBtn', 'audBtn2']) $(id).addEventListener('click', () => { Sfx.init(); Sfx.click(); audioFrom = $(id); refreshMenu(); show($('audio'), true); volInputs[0].focus({ preventScroll: true }); });
-btn('audClose', closeAudio);
-$('audio').addEventListener('click', (e) => { if (e.target === $('audio')) closeAudio(); });
+let dlg = null, dlgFrom = null;
+function openDlg(id, from, focus) { dlg = $(id); dlgFrom = from; show(dlg, true); document.body.dataset.dlg = id; focus?.focus({ preventScroll: true }); }
+function closeDlg() { if (!dlg) return; show(dlg, false); dlg = null; delete document.body.dataset.dlg; dlgFrom?.focus({ preventScroll: true }); dlgFrom = null; }
+for (const id of ['audBtn', 'audBtn2']) $(id).addEventListener('click', () => { Sfx.init(); Sfx.click(); refreshMenu(); openDlg('audio', $(id), volInputs[0]); });
+for (const id of ['audClose', 'qClose', 'shClose']) btn(id, closeDlg);
+for (const id of ['audio', 'quest', 'share']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeDlg(); });
 for (const r of volInputs) {
   r.addEventListener('input', () => { Sfx.init(); Sfx.setVol(r.dataset.vol, +r.value); refreshMenu(); });
   r.addEventListener('change', () => { if (r.dataset.vol === 'sfx' || r.dataset.vol === 'all') Sfx.whoosh(1); });
@@ -805,7 +910,9 @@ function startGame() {
   Sfx.init();
   clearObstacles(); clearParts(); resetPlayer(); resetInput();
   if (G_.state === 'over' || wxMode !== 'auto') rollWeather();
-  Object.assign(G_, { state: 'playing', t: 0, S: groundSpeed(0), flow: 1, spawnT: 0.6, level: 1, shake: 0, timeScale: 1, recFlag: false, crashT: 0, hintT: 0 });
+  Object.assign(G_, { state: 'playing', t: 0, S: groundSpeed(0), flow: 1, spawnT: 0.6, level: 1, shake: 0, timeScale: 1, recFlag: false, crashT: 0, hintT: 0,
+    pts: 0, nears: 0, trucks: 0, combo: 0, maxCombo: 1, comboT: 0, slow: 0, slowCd: 0, tgtFlag: false, wantShot: false });
+  quests.start(); banners.length = 0; bannerT = 0;
   // başlangıçta yolda birkaç engel olsun
   for (const [key, z] of [['cone', -48], ['box', -72], ['car', -95]]) {
     for (const lane of shuffledLanes([2])) { const c = makeCand(key, lane); c.z = z; if (tryCands([c])) break; }
@@ -816,14 +923,15 @@ function startGame() {
   ui.hint.textContent = IS_TOUCH ? 'Ekrana dokun ve sürükle: joystick ile kaç!' : '';
   if (!IS_TOUCH) ui.hint.innerHTML = 'Hareket: <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> · İleri-geri: <kbd>W</kbd><kbd>S</kbd> · Duraklat: <kbd>P</kbd>';
   ui.hBest.textContent = fmt(G_.best);
-  toast('BAŞLA!', 'Sonuna kadar dayan');
+  toast('BAŞLA!', target ? `Hedef: ${fmt(target)}` : 'Sonuna kadar dayan');
   refreshHUD();
 }
 function toMenu() {
+  quests.finish(); quests.refill(); banners.length = 0; bannerT = 0; $('banner').classList.remove('on');
   clearObstacles(); clearParts(); resetPlayer(); resetInput();
   Object.assign(G_, { state: 'menu', t: 0, S: 13, flow: 1, spawnT: 1, level: 1, shake: 0, timeScale: 1 });
   show(ui.over, false); show(ui.pause, false); show(ui.hud, false); show(ui.menu, true);
-  refreshMenu();
+  refreshMenu(); refreshQuests();
   Sfx.engine(0, 50);
 }
 function pauseGame() {
@@ -837,7 +945,7 @@ function resumeGame() {
   G_.state = 'playing'; resetInput(); show(ui.pause, false);
 }
 function crash(o) {
-  G_.state = 'crashing'; G_.crashT = 0;
+  G_.state = 'crashing'; G_.crashT = 0; G_.wantShot = true; G_.slow = 0;
   const p = player; p.dead = true;
   p.vy = 8.5; p.vz = Math.min(o.v * 0.35, 14); p.vx = (p.x - o.x) * 2.5 + rand(-1, 1);
   addShake(1.4); flash('#ffffff');
@@ -851,13 +959,16 @@ function gameOver() {
   G_.state = 'over'; G_.overAt = performance.now();
   const t = G_.t;
   G_.games += 1; G_.last = t;
-  const isNew = t > G_.best;
+  const isNew = G_.isNew = t > G_.best;
   if (isNew) G_.best = t;
+  checkQuests({ games: 1 }); quests.finish(); refreshQuests();
+  const newP = G_.pts > G_.pbest; if (newP) { G_.pbest = G_.pts; store.set('yokus_pbest', G_.pbest); }
+  $('oPts').textContent = nf(G_.pts); $('oPtsL').textContent = newP ? 'Puan (en iyi!)' : `Puan · ${G_.nears} kıl payı`;
+  $('oTarget').textContent = !target ? '' : t > target ? 'Arkadaşını geçtin!' : `Arkadaşının süresi: ${fmt(target)}`;
   store.set('yokus_games', G_.games); store.set('yokus_last', t.toFixed(3)); store.set('yokus_best', G_.best.toFixed(3));
   $('oTime').textContent = fmt(t);
   $('oBest').textContent = fmt(G_.best);
   $('oLvl').textContent = String(G_.level);
-  $('oGames').textContent = String(G_.games);
   $('newRec').classList.toggle('on', isNew);
   show(ui.hud, false); show(ui.over, true);
   if (isNew) { Sfx.fanfare(); confetti(); setTimeout(confetti, 700); setTimeout(confetti, 1400); }
@@ -870,6 +981,8 @@ function refreshHUD() {
   const t = G_.t, L = G_.level;
   const pr = L === 1 ? t / 10 : L === 2 ? (t - 10) / 20 : L === 3 ? (t - 30) / 30 : L === 4 ? (t - 60) / 30 : 1;
   ui.hLvlBar.style.width = `${clamp(pr, 0, 1) * 100}%`;
+  $('hPts').textContent = nf(G_.pts); $('hCombo').textContent = `x${Math.max(1, G_.combo)}`;
+  $('score').classList.toggle('hot', G_.combo > 0); $('hComboBar').style.width = `${(G_.comboT / COMBO_T) * 100}%`;
 }
 
 /* ---------------- Konfeti ---------------- */
@@ -901,6 +1014,7 @@ function step(dt) {
     const L = levelAt(G_.t);
     if (L !== G_.level) { G_.level = L; toast(`SEVİYE ${L}`, LEVEL_MSG[L]); Sfx.level(); }
     if (!G_.recFlag && G_.best > 0 && G_.t > G_.best) { G_.recFlag = true; ui.hTime.classList.add('rec'); toast('REKOR!', 'Yeni rekora koşuyorsun'); Sfx.recordPing(); }
+    if (target && !G_.tgtFlag && G_.t > target) { G_.tgtFlag = true; toast('GEÇTİN!', 'Arkadaşının süresini aştın'); Sfx.recordPing(); }
     G_.spawnT -= dt;
     if (G_.spawnT <= 0) { spawnTick(); G_.spawnT = spawnInterval(G_.t) * rand(0.85, 1.15); }
   } else if (st === 'menu') {
@@ -916,7 +1030,7 @@ function step(dt) {
   updateParts(dt);
   if (st === 'playing') {
     const hit = checkCollision();
-    if (hit) crash(hit);
+    if (hit) crash(hit); else trackNear(dt);
   }
 }
 let stepD = 0, stepUp = false;
@@ -943,18 +1057,23 @@ function frame(now) {
       G_.crashT += real;
       G_.timeScale = G_.crashT < 0.6 ? 0.3 : Math.min(1, G_.timeScale + real * 2);
       if (G_.crashT > 1.5) gameOver();
-    } else G_.timeScale = 1;
+    } else { // kıl payı geçişte kısa ağır çekim; süre sayacı da birlikte yavaşlar
+      G_.slow = Math.max(0, G_.slow - real); G_.slowCd -= real;
+      G_.timeScale = G_.state === 'playing' ? lerp(1, 0.4, clamp(G_.slow / 0.18, 0, 1)) : 1;
+    }
     let rem = real * G_.timeScale;
     while (rem > 1e-6) { const d = Math.min(rem, 1 / 60); step(d); rem -= d; }
     engineAudio();
     Sfx.ambience(real);
     if (G_.state === 'playing') {
-      hudAcc += real; if (hudAcc > 0.03) { hudAcc = 0; refreshHUD(); }
+      hudAcc += real; if (hudAcc > 0.03) { hudAcc = 0; refreshHUD(); checkQuests(); }
       G_.hintT += real; if (G_.hintT > 6) ui.hint.style.opacity = '0';
     }
   }
+  if (G_.state !== 'paused') tickBanner(real);
   updateCamera(real, clock);
   render(real);
+  if (G_.wantShot && G_.crashT > 0.3) { G_.wantShot = false; takeShot(); } // koşucu havadayken
 }
 
 /* ---------------- Görüntü ayarları: hava ve grafik kalitesi ---------------- */
@@ -990,7 +1109,7 @@ auto.set(gfxMode);
 // ilk karede takılma olmasın: her engel türünden birini hazırla ve gölgelendiricileri önceden derle
 const warm = Object.keys(TYPES).filter((k) => !TYPES[k].pool).flatMap((k) => (k === 'car' ? [k, k, k, k] : k === 'truck' || k === 'bin' || k === 'barrel' ? [k, k] : [k])).map((k, i) => { const m = acquire(k); m.position.set((i % 5 - 2) * 2, h(-20 - i * 2), -20 - i * 2); return m; });
 rollWeather();
-refreshMenu();
+if (target) { $('dare').textContent = `Arkadaşın ${fmt(target)} dayandı. Geçebilir misin?`; $('dare').hidden = false; }
 toMenu();
 updateCamera(1, 0);
 core.render(); warm.forEach(release);

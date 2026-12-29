@@ -12,6 +12,12 @@ Yokuş aşağı uzanan bir şehir caddesinde üstüne gelen araçlardan, koliler
 | İleri / geri | W S veya ↑ ↓ | Dokun ve sürükle |
 | Duraklat | P veya Esc | Duraklat butonu |
 
+## Kıl payı, görevler, meydan okuma
+
+- Araçların kıl payı yanından geçmek ya da son anda kaçmak puan verir; art arda yapınca çarpan x5'e kadar çıkar. Rekor yine süreyle ölçülür.
+- Görevler yıldız, yıldızlar yeni kıyafet kazandırır. İlerleme tarayıcıda saklanır.
+- Oyun sonunda skor kartı ve `?hedef=<saniye>` biçiminde bir meydan okuma bağlantısı oluşturulur.
+
 ## Grafik
 
 - WebGL2 + Three.js: PBR malzemeler, HDRI gökyüzü, sokaktan alınan yansımalar, gerçek zamanlı gölge, ortam kapatması, parlama ve sinematik renk.
@@ -22,6 +28,8 @@ Yokuş aşağı uzanan bir şehir caddesinde üstüne gelen araçlardan, koliler
 | Dosya | İçerik |
 | --- | --- |
 | `game.js` | Oynanış, arayüz, ses |
+| `quests.js` | Görevler ve kıyafetler |
+| `card.js` | Skor kartı görseli |
 | `gfx/core.js` | Işık, gökyüzü, yağmur, son işlem, kalite kademeleri |
 | `gfx/city.js` | Yol, binalar, sokak eşyası |
 | `gfx/actors.js` | Araçlar, engeller, karakter |
