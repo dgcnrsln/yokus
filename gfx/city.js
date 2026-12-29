@@ -13,13 +13,13 @@ const C = (hex) => new THREE.Color(hex);
 export const CHUNK = 48, NCH = 7;
 
 /* ---------------- Dokular ---------------- */
-function canvas(w, h, draw, srgb = true, aniso = 8) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; return t;
+function canvas(w, h, draw, srgb = true, aniso = 8, k = 1, free = false) {
+  const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const x = c.getContext('2d'); x.scale(k, k); draw(x, w, h);
+  const t = new THREE.CanvasTexture(c); if (free) t.onUpdate = () => { c.width = c.height = 1; }; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; return t;
 }
 
 // Camların arkasındaki iç mekânlar: üst yarı 4 dükkân, alt yarı 16 daire penceresi
-function interiorAtlas() {
+function interiorAtlas(lite) {
   return canvas(2048, 1024, (x) => {
     const cell = (X, Y, S, f) => { x.save(); x.beginPath(); x.rect(X, Y, S, S); x.clip(); x.translate(X, Y); f(S); x.restore(); };
     for (let k = 0; k < 4; k++) cell(k * 512, 0, 512, (S) => {
@@ -39,7 +39,7 @@ function interiorAtlas() {
       else { x.fillStyle = '#0d0f11'; x.fillRect(0, 150, S, 106); x.fillStyle = '#2a2d2c'; x.fillRect(30, 120, 60, 90); x.fillStyle = '#1f2a1c'; x.beginPath(); x.arc(200, 180, 34, 0, 7); x.fill(); }
       const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(0.3, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S);
     });
-  }, true, 4);
+  }, true, 4, lite ? 0.5 : 1, lite);
 }
 
 // Yol katmanı: R = çizgi boyası (aşınmış), G = lastik izi / yağ / yama koyuluğu, B = ziftli çatlak
@@ -100,12 +100,13 @@ class Builder {
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); t.p.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyMatrix3(n).normalize(); t.n.push(v.x, v.y, v.z); t.u.push(UV ? UV.getX(i) : 0, UV ? UV.getY(i) : 0); t.c.push(col.r, col.g, col.b); }
     const I = g.index; for (let i = 0; i < I.count; i++) t.i.push(s + I.getX(i));
   }
-  build(mats, group, cast = true) {
+  build(mats, group, cast = true, free = false) {
     for (const k in this.b) {
       const t = this.b[k], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3));
       const n = new Int16Array(t.n.length); for (let i = 0; i < n.length; i++) n[i] = t.n[i] * 32767; g.setAttribute('normal', new THREE.BufferAttribute(n, 3, true));
       const c = new Uint8Array(t.c.length); for (let i = 0; i < c.length; i++) c[i] = clamp(Math.sqrt(t.c[i]), 0, 1) * 255; g.setAttribute('color', new THREE.BufferAttribute(c, 3, true));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(t.u, 2)); g.setIndex(t.i); g.computeBoundingSphere();
+      if (free) for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = null; }); // GPU'ya geçtikten sonra bellekteki kopya bırakılır
       const m = new THREE.Mesh(g, mats[k]); m.castShadow = cast && !mats[k].userData.noCast; m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m);
     } this.b = {};
   }
@@ -138,7 +139,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     const m = new THREE.MeshStandardMaterial({ map: map('c'), normalMap: map('n'), roughnessMap: r, aoMap: r, roughness: 1, metalness: 0, vertexColors: true, ...o }); return wetify(m, wet);
   };
   const flat = (o, wet = 0.4) => wetify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, ...o }), wet);
-  const inter = interiorAtlas(), signs = signTextures(aniso, lite);
+  const inter = interiorAtlas(lite), signs = signTextures(aniso, lite);
   const fm = (n) => facade.getObjectByName(n), mods = {};
   facade.updateMatrixWorld(true);
   for (const n of ['win_s1', 'win_s2', 'win_l2', 'win_d2', 'win_s3', 'door_l', 'crown', 'cornice', 'dado', 'base', 'pier']) { const L = []; fm(n)?.traverse((o) => { if (o.isMesh) L.push([o, /glass/.test(o.material.name) ? 'mglass' : /objects/.test(o.material.name) ? 'mobj' : /trim_01/.test(o.material.name) ? 'mtrim1' : 'mtrim2']); }); mods[n] = L; }
@@ -371,7 +372,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     for (const n in L) instances(['bench', 'carton', 'pot', 'hydrant', 'utility', 'planter', 'can0'].includes(n) ? det : g, n, L[n], n !== 'manhole');
     // cadde üstü teller ve asılı armatür
     if (wires) { B.at(I4); for (const z of [rand(6, 16), rand(-18, -6)]) { let p = null; const y = h(z) + rand(8.4, 9.4), dz = rand(-1.5, 1.5); for (let i = 0; i <= 14; i++) { const t = i / 14 * 2 - 1, c = [t * FRONT, y - 1.1 * (1 - t * t), z + dz * t]; if (p) D.tube('metal', p, c, 0.014, DARKM, 3); p = c; } } }
-    B.build(MAT, g); D.build(MAT, det); g.add(det);
+    B.build(MAT, g, true, lite); D.build(MAT, det, true, lite); g.add(det);
     if (lite) det.traverse((o) => { o.castShadow = false; });
     g.userData = { z: Q + 30 - CHUNK * (ci + 1), det, near, away }; scene.add(g); chunks.push(g);
   }

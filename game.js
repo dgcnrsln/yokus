@@ -41,6 +41,17 @@ try {
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const LOW = IS_TOUCH || Math.min(screen.width, screen.height) < 700;
+/* Telefonda sekme bellek yetmediği için kapanırsa 'pagehide' olayı gelmez ve işaret yerinde kalır;
+   sonraki açılışta oyun en hafif ayarla (güvenli mod) başlar. */
+let SAFE = false;
+if (LOW) {
+  if (store.get('yokus_run', '0') === '1') { store.set('yokus_safe', '1'); store.set('yokus_gfx', 'auto'); }
+  SAFE = store.get('yokus_safe', '0') === '1';
+  const mark = () => store.set('yokus_run', document.hidden ? '0' : '1');
+  mark(); document.addEventListener('visibilitychange', mark);
+  window.addEventListener('pagehide', () => store.set('yokus_run', '0')); window.addEventListener('pageshow', mark);
+}
+const START_TIER = !LOW ? 2 : SAFE || (navigator.deviceMemory || 8) <= 4 ? 0 : 1;
 
 /* ---------------- Dünya sabitleri ---------------- */
 const LANES = 5, LANE_W = 2.4, ROAD_HALF = LANES * LANE_W / 2; // 6
@@ -56,21 +67,37 @@ const laneOf = (x) => clamp(Math.round(x / LANE_W + (LANES - 1) / 2), 0, LANES -
 
 /* ---------------- Grafik: sahne, şehir, modeller (ayrıntılar gfx/ klasöründe) ---------------- */
 const canvas = $('game');
-const core = createCore(canvas, { isTouch: IS_TOUCH });
+const core = createCore(canvas, { isTouch: IS_TOUCH, low: LOW });
+canvas.addEventListener('webglcontextlost', (e) => { // ekran kartı belleği boşaltıldı: hafif modda yeniden aç
+  e.preventDefault(); let n = 0; try { n = +sessionStorage.getItem('yokus_lost') || 0; sessionStorage.setItem('yokus_lost', n + 1); } catch (x) { n = 9; }
+  if (LOW) store.set('yokus_safe', '1');
+  if (n < 2) location.reload(); else { const L = $('loading'); L.classList.remove('ready'); L.style.display = ''; $('err').style.display = 'block'; $('err').textContent = 'Grafik belleği yetmedi. Diğer sekmeleri kapatıp sayfayı yenile.'; }
+});
 const { renderer, scene, camera } = core;
 const MAX_ANI = Math.min(LOW ? 4 : 12, renderer.capabilities.getMaxAnisotropy());
 core.placeSun(0, h(-30), -30);
-core.setTier(TIERS[LOW ? 1 : 2]);
+core.setTier(TIERS[START_TIER]);
 
 const loadBar = document.querySelector('#loading .bar i');
 let loadDone = 0; const LOAD_N = 30;
 function loadTick() { loadDone++; loadBar.style.width = `${Math.min(100, (loadDone / LOAD_N) * 100)}%`; }
 const nextFrame = () => new Promise((r) => setTimeout(r, 0));
+const ASSETS = LOW ? 'assets/m/' : 'assets/'; // m: telefon için küçültülmüş dokular
 const gltf = new GLTFLoader();
-const glb = (n) => gltf.loadAsync(`assets/${n}.glb`).then((g) => { loadTick(); return g; });
+const glb = (n) => gltf.loadAsync(`${ASSETS}${n}.glb`).then((g) => { loadTick(); return g; });
 const texL = new THREE.TextureLoader();
-const skyT = (n) => texL.loadAsync(`assets/${n}.webp`).then((t) => { t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; loadTick(); return t; });
-const [carsG, propsG, facadeG, manG, skyDay, skyRain, cityT] = await Promise.all([glb('cars'), glb('props'), glb('facade'), glb('man'), skyT('sky'), skyT('rain'), loadCityTextures('assets/', MAX_ANI, loadTick)]);
+const skyT = (n) => texL.loadAsync(`${ASSETS}${n}.webp`).then((t) => { t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; loadTick(); return t; });
+const jobs = [() => glb('cars'), () => glb('props'), () => glb('facade'), () => glb('man'), () => skyT('sky'), () => skyT('rain'), () => loadCityTextures(ASSETS, MAX_ANI, loadTick)];
+const got = []; if (LOW) for (const j of jobs) got.push(await j()); else got.push(...await Promise.all(jobs.map((j) => j()))); // telefonda sırayla: bellek tepe yapmasın
+const [carsG, propsG, facadeG, manG, skyDay, skyRain, cityT] = got;
+const modelTex = () => { const all = new Set(); for (const g of [carsG, propsG, facadeG, manG]) g.scene.traverse((o) => { for (const m of [o.material].flat()) if (m) for (const v of Object.values(m)) if (v?.isTexture && v.image) all.add(v); }); return all; };
+if (SAFE) { // güvenli mod: bütün dokular yarı boyuta iner (bellek dörtte bir)
+  const done = new Set();
+  for (const t of [...modelTex(), skyDay, skyRain, ...Object.values(cityT)]) {
+    const s = t.source, im = s.data; if (done.has(s) || !im || im.width < 128) continue; done.add(s);
+    const c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); s.data = c; s.needsUpdate = true; im.close?.();
+  }
+}
 core.skyMat.uniforms.day.value = skyDay; core.skyMat.uniforms.rain.value = skyRain;
 const city = createCity({ scene, tex: cityT, props: propsG.scene, facade: facadeG.scene, lite: LOW, aniso: MAX_ANI, S: { SLOPE, ROAD_HALF, CURB, SIDE_W, FRONT } });
 for (let i = 0; i < city.count; i++) { city.make(i); await nextFrame(); }
@@ -895,9 +922,9 @@ function render(dt) {
   auto.tick(dt);
   core.render();
 }
-const auto = createAutoQuality(core, { start: LOW ? 1 : 2 });
+const auto = createAutoQuality(core, { start: START_TIER });
 core.onTier((q) => { city.setDetail(q.detail); });
-const GFX = ['auto', '3', '2', '1', '0'], WX = ['auto', 'sun', 'rain'];
+const GFX = LOW ? ['auto', '2', '1', '0'] : ['auto', '3', '2', '1', '0'], WX = ['auto', 'sun', 'rain'];
 let gfxMode = GFX.includes(store.get('yokus_gfx', 'auto')) ? store.get('yokus_gfx', 'auto') : 'auto';
 let wxMode = WX.includes(store.get('yokus_hava', 'auto')) ? store.get('yokus_hava', 'auto') : 'auto';
 let wet = -1;
@@ -911,7 +938,7 @@ function refreshGfxButtons() {
   for (const id of ['gfxBtn', 'gfxBtn2']) $(id).textContent = 'Grafik: ' + (gfxMode === 'auto' ? 'Otomatik' : TIERS[+gfxMode].name);
   $('wxBtn').textContent = 'Hava: ' + { auto: 'Değişken', sun: 'Güneşli', rain: 'Yağmurlu' }[wxMode];
 }
-for (const id of ['gfxBtn', 'gfxBtn2']) btn(id, () => { gfxMode = GFX[(GFX.indexOf(gfxMode) + 1) % GFX.length]; store.set('yokus_gfx', gfxMode); auto.set(gfxMode); refreshGfxButtons(); });
+for (const id of ['gfxBtn', 'gfxBtn2']) btn(id, () => { gfxMode = GFX[(GFX.indexOf(gfxMode) + 1) % GFX.length]; store.set('yokus_gfx', gfxMode); store.set('yokus_safe', '0'); auto.set(gfxMode); refreshGfxButtons(); });
 btn('wxBtn', () => { wxMode = WX[(WX.indexOf(wxMode) + 1) % WX.length]; store.set('yokus_hava', wxMode); refreshGfxButtons(); rollWeather(); });
 
 // Başlat
@@ -924,6 +951,10 @@ refreshMenu();
 toMenu();
 updateCamera(1, 0);
 core.render(); warm.forEach(release);
+if (LOW) { // model dokuları GPU'ya geçti; çözülmüş kopyalarını bırak
+  const all = modelTex();
+  for (const t of all) renderer.initTexture(t); for (const t of all) t.image.close?.();
+}
 G_.spawnT = 0.2;
 for (let i = 0; i < 4; i++) step(0.5);
 // Tarayıcılar, sayfaya dokunulmadan ses çalınmasına izin vermez. İzin varsa müzik hemen başlar;

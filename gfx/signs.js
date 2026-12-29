@@ -151,10 +151,10 @@ const TRAFFIC = [
   (x) => { ring(x, '#c8141b'); x.fillStyle = '#fff'; x.fillRect(40, 106, 176, 44); },
 ];
 
-function cv(w, h, k, draw, aniso) {
+function cv(w, h, k, draw, aniso, free) {
   const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const x = c.getContext('2d'); x.scale(k, k);
   draw(x, (X, Y, W, H, f) => { x.save(); x.beginPath(); x.rect(X, Y, W, H); x.clip(); x.translate(X, Y); f(x); x.restore(); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; if (free) t.onUpdate = () => { c.width = c.height = 1; }; return t;
 }
 const S = 2048, cell = (X, Y, W, H) => [X / S, 1 - (Y + H) / S, (X + W) / S, 1 - Y / S];
 const at = {
@@ -172,13 +172,13 @@ export function signTextures(aniso, lite) {
     ['KİRALIK', 'SATILIK'].forEach((t, i) => put(...at.rent(i), () => { x.fillStyle = i ? '#f6f3ea' : '#d2161d'; x.fillRect(0, 0, 512, 160); const c = i ? '#d2161d' : '#fff'; text(x, 'anton', t, 256, 58, 84, 440, c); text(x, 'barb', TEL(i ? '88 31' : '64 09'), 256, 126, 50, 440, i ? '#1b1b1b' : '#ffe14a'); weather(x, 512, 160, 1.2); for (let q = 0; q < 7; q++) { x.fillStyle = `rgba(0,0,0,${rand(0.03, 0.1)})`; x.fillRect(rand(0, 512), 0, rand(8, 26), 160); } }));
     STREET.forEach(([n], i) => put(...at.street(i), () => streetPlate(x, n)));
     for (let i = 0; i < 16; i++) put(...at.num(i), () => { x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#12408c'; x.beginPath(); x.roundRect(6, 6, 116, 116, 8); x.fill(); text(x, 'barb', String(12 + (i % 8) * 2 - (i > 7 ? 1 : 0)), 64, 66, 84, 100, '#fff'); weather(x, 128, 128, 1); });
-  }, aniso);
+  }, aniso, lite);
   const cut = cv(S, S, k, (x, put) => {
     // saydam bölgelere aynı renkten çok hafif zemin: küçültülünce kenarlar kararmasın
     const bed = (c, w, h) => { x.fillStyle = c; x.globalAlpha = 0.04; x.fillRect(0, 0, w, h); x.globalAlpha = 1; };
     SHOPS.forEach((s, i) => { if (s.li != null) put(...at.letter(s.li), () => { bed(s.fg, CW, CH); layout(x, s, 'main'); }); put(...at.blade(i), () => { bed(s.bg, BS, BS); blade(x, s, i); }); });
     VINYL.forEach((f, i) => put(...at.vinyl(i), () => { bed('#fff', VW, VH); f(x); }));
     TRAFFIC.forEach((f, i) => put(...at.traffic(i), () => { bed('#c8141b', 256, 256); f(x); }));
-  }, aniso);
+  }, aniso, lite);
   return { solid, cut };
 }

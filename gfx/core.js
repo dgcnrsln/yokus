@@ -28,7 +28,7 @@ export const TIERS = [
   { name: 'Ultra', pr: 2.0, samples: 4, shadow: 4096, ao: true, bloom: true, detail: 330, coat: true, rain: 3600, dist: 1 },
 ];
 
-export function createCore(canvas, { isTouch }) {
+export function createCore(canvas, { isTouch, low = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -69,7 +69,7 @@ export function createCore(canvas, { isTouch }) {
   let envRT = null;
   function captureEnv(hide = []) {
     const vis = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; });
-    const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const cubeRT = new THREE.WebGLCubeRenderTarget(low ? 128 : 256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cc = new THREE.CubeCamera(0.5, 800, cubeRT); cc.position.set(0, 4.5, -18); scene.add(cc);
     const skyScene = new THREE.Scene(); const s2 = sky.clone(); skyScene.add(s2);
     const prev = scene.environment; const a = pmrem.fromScene(skyScene, 0, 0.1, 800); scene.environment = a.texture;
