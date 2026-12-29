@@ -18,19 +18,11 @@ function canvas(w, h, draw, srgb = true, aniso = 8, k = 1, free = false) {
   const t = new THREE.CanvasTexture(c); if (free) t.onUpdate = () => { c.width = c.height = 1; }; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; return t;
 }
 
-// Camların arkasındaki iç mekânlar: üst yarı 4 dükkân, alt yarı 16 daire penceresi
+// Üst kat camlarının arkası: 16 daire penceresi (dükkân içleri ayrı: shop_in / shop_cut dokuları)
 function interiorAtlas(lite) {
-  return canvas(2048, 1024, (x) => {
+  return canvas(2048, 512, (x) => {
     const cell = (X, Y, S, f) => { x.save(); x.beginPath(); x.rect(X, Y, S, S); x.clip(); x.translate(X, Y); f(S); x.restore(); };
-    for (let k = 0; k < 4; k++) cell(k * 512, 0, 512, (S) => {
-      const warm = ['#f2c48a', '#ffe2b8', '#dfe8ee', '#f0b878'][k]; x.filter = 'blur(3px)';
-      const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#171310'); g.addColorStop(0.45, ['#4a3524', '#5a4632', '#48525a', '#3e2b1d'][k]); g.addColorStop(1, '#14110e'); x.fillStyle = g; x.fillRect(0, 0, S, S);
-      x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, 60, S); x.fillRect(S - 60, 0, 60, S);
-      for (let r = 0; r < 6; r++) { const y = 128 + r * 45; x.fillStyle = '#1c150f'; x.fillRect(66, y + 40, S - 132, 5); for (let X = 70; X < S - 80;) { const w = rand(5, 15), h = rand(10, 29); x.fillStyle = `hsl(${pick([18, 25, 32, 38, 45, 60, 200, 8])},${rand(8, 30)}%,${rand(14, 40)}%)`; if (Math.random() < 0.86) x.fillRect(X, y + 40 - h, w, h); X += w + rand(1, 6); } }
-      x.fillStyle = '#2b1f16'; x.fillRect(90, 400, S - 180, 112); x.fillStyle = 'rgba(255,220,170,.25)'; x.fillRect(90, 398, S - 180, 8);
-      for (let i = 0; i < 6; i++) { const X = 70 + i * 74, Y = 92 + (i % 2) * 14, q = x.createRadialGradient(X, Y, 2, X, Y, 90); q.addColorStop(0, warm); q.addColorStop(0.12, warm); q.addColorStop(1, 'rgba(255,200,130,0)'); x.fillStyle = q; x.fillRect(X - 90, Y - 90, 180, 180); }
-    });
-    for (let k = 0; k < 16; k++) cell((k % 8) * 256, 512 + Math.floor(k / 8) * 256, 256, (S) => {
+    for (let k = 0; k < 16; k++) cell((k % 8) * 256, Math.floor(k / 8) * 256, 256, (S) => {
       const lit = k % 5 === 1; x.filter = 'blur(1.5px)'; x.fillStyle = lit ? '#8a6238' : '#15181b'; x.fillRect(0, 0, S, S);
       if (lit) { const q = x.createRadialGradient(128, 70, 4, 128, 90, 150); q.addColorStop(0, '#ffdca0'); q.addColorStop(1, 'rgba(120,70,30,0)'); x.fillStyle = q; x.fillRect(0, 0, S, S); }
       const m = k % 4;
@@ -125,10 +117,49 @@ export function wetify(m, k = 0.6, extra = null) {
   };
   m.customProgramCacheKey = () => 'wet' + k + (extra ? extra.key : ''); return m;
 }
+/* ---------------- Dükkân camı ----------------
+   Camın arkasında gerçek bir oda varmış gibi: bakış ışını oda kutusuyla kesiştirilir (arka/yan duvar, zemin, tavan),
+   araya vitrin (0,5 m) ve tezgâh (2 m) katmanları girer; koşarken katmanlar birbirine göre kayar.
+   uv = dükkân içinde metre; renk: r = dükkân türü, g = genişlik / 8, b = kapı sağda mı */
+const FLOORS = [0x9a7a56, 0x6a4a32, 0xd9dcda, 0xb9b4a8, 0x8a8780, 0x7a5638, 0xa8a08e, 0xc4c2ba, 0xb4aea2, 0x8a5a38, 0x8f6a44, 0x8a6a4a, 0x6e4a30, 0xd2c6c0, 0xd4d8da, 0xb4b8bc, 0xdccdd0, 0x9a9484];
+export function shopGlass(tin, tcut) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.045, metalness: 0, envMapIntensity: 1.15 });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { tIn: { value: tin }, tCut: { value: tcut }, uWet: U.wet, uFloor: { value: FLOORS.map((c) => new THREE.Color(c)) } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSh; varying vec3 vWp; varying float vSd;').replace('#include <project_vertex>', '#include <project_vertex>\n vSh = uv; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vSd = -sign(normal.x);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vSh; varying vec3 vWp; varying float vSd; uniform sampler2D tIn, tCut; uniform vec3 uFloor[${FLOORS.length}]; uniform float uWet;
+      vec4 cellAt(sampler2D t, float i, float rows, vec2 u, vec2 gx, vec2 gy) { vec2 k = vec2(0.25, 1.0 / rows); u = clamp(u, 0.006, 0.994); return textureGrad(t, vec2(mod(i, 4.0) + u.x, rows - 1.0 - floor(i / 4.0 + 0.001) + u.y) * k, gx * k, gy * k); }
+      vec3 shopRoom(vec3 info) {
+        float id = floor(info.r * 32.0), W = info.g * 8.0, H = 2.95, D = 3.8;
+        vec3 V = vWp - cameraPosition, d = vec3(V.z * vSd, V.y, V.x * vSd); d.xy /= max(d.z, 0.03);
+        vec2 p = vSh; float tx = d.x > 0.0 ? (W - p.x) / max(d.x, 1e-3) : p.x / max(-d.x, 1e-3), ty = d.y > 0.0 ? (H - p.y) / max(d.y, 1e-3) : p.y / max(-d.y, 1e-3);
+        vec2 qb = p + d.xy * D, uB = vec2(qb.x / W, qb.y / H), uS = vec2(0.06 + 0.88 * tx / D, (p.y + d.y * tx) / H); vec2 gf = vec2(p.x + d.x * ty, ty);
+        vec2 bx_ = dFdx(uB), by_ = dFdy(uB), sx = dFdx(uS), sy = dFdy(uS), fw = fwidth(gf); vec3 c; float dep;
+        if (ty < min(tx, D)) { dep = ty;
+          if (d.y < 0.0) { vec2 g = abs(fract(gf / 0.6) - 0.5); float ln = smoothstep(0.485, 0.497, max(g.x, g.y)) * (1.0 - smoothstep(0.05, 0.25, max(fw.x, fw.y))); c = uFloor[int(id)] * (0.62 - 0.3 * ln); c += vec3(0.16, 0.15, 0.13) * exp(-ty * 1.1); }
+          else { vec2 g = abs(fract(vec2(gf.x / (W / 2.0), gf.y / 1.27)) - 0.5); c = mix(vec3(0.42, 0.4, 0.37), vec3(2.3, 2.1, 1.8), (1.0 - smoothstep(0.16, 0.18, g.x)) * (1.0 - smoothstep(0.1, 0.13, g.y))); } }
+        else if (tx < D) { dep = tx; c = cellAt(tIn, id, 5.0, uS, sx, sy).rgb * 0.62; }
+        else { dep = D; c = cellAt(tIn, id, 5.0, uB, bx_, by_).rgb * 0.95; }
+        c *= mix(1.0, 0.72, clamp(dep / D, 0.0, 1.0));
+        vec2 qm = p + d.xy * 2.0, uM = vec2(qm.x / W, qm.y / (W * 0.5)), mx = dFdx(uM), my = dFdy(uM);
+        if (min(tx, ty) > 2.0 && uM.y < 1.0) { vec4 m = cellAt(tCut, id + 18.0, 11.0, uM, mx, my); c = c * (1.0 - m.a) + m.rgb * 0.72; }
+        float g0 = info.b > 0.5 ? 0.0 : 1.16, gw = W - 1.16; vec2 qf = p + d.xy * 0.42, uF = vec2((qf.x - g0) / gw, (qf.y - 0.27) / (gw * 0.5)), fx = dFdx(uF), fy = dFdy(uF);
+        if (uF.x > 0.0 && uF.x < 1.0 && uF.y < 1.0) { vec4 f = cellAt(tCut, id, 11.0, uF, fx, fy); if (uF.y < 0.0) f = vec4(f.rgb * 0.5, f.a); c = c * (1.0 - f.a) + f.rgb * 1.08; }
+        return mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.86) * vec3(1.05, 1.0, 0.93);
+      }`)
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = vec3(0.012);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += shopRoom(sqrt(vColor)) * mix(0.5, 0.62, uWet);');
+  };
+  m.customProgramCacheKey = () => 'shopglass'; m.userData.noCast = true; return m;
+}
+// kesilmiş ürün görselleri (kaldırım tezgâhı, çiçek kovası): doku çarpılmış alfa taşır, burada geri bölünür
+const goodsMat = (t) => { const m = wetify(new THREE.MeshStandardMaterial({ map: t, vertexColors: true, roughness: 0.55, alphaTest: 0.5, side: THREE.DoubleSide }), 0.4), f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb /= max(diffuseColor.a, 0.05);'); }; m.customProgramCacheKey = () => 'goods'; return m; };
 export async function loadCityTextures(base, aniso, onFile) {
   const L = new THREE.TextureLoader(), T = {};
   const one = async (n, srgb, rep = true) => { const t = await L.loadAsync(`${base}${n}.webp`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; T[n] = t; onFile?.(); };
-  await Promise.all(['asphalt', 'pave', 'plaster', 'brick', 'brickd', 'stone', 'concrete', 'shutter'].flatMap((n) => [one(n + '_c', true), one(n + '_n', false), one(n + '_r', false)]));
+  const shop = (n) => one(n, true, false).then(() => { T[n].premultiplyAlpha = n === 'shop_cut'; });
+  await Promise.all([shop('shop_in'), shop('shop_cut'), ...['asphalt', 'pave', 'plaster', 'brick', 'brickd', 'stone', 'concrete', 'shutter'].flatMap((n) => [one(n + '_c', true), one(n + '_n', false), one(n + '_r', false)])]);
   return T;
 }
 
@@ -155,6 +186,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     glass: flat({ map: inter, emissiveMap: inter, emissive: C(0xffffff), emissiveIntensity: 0.4, roughness: 0.045, metalness: 0.0, envMapIntensity: 1.5 }, 0),
     metal: flat({ roughness: 0.42, metalness: 0.35 }), cloth: flat({ roughness: 0.93, side: THREE.DoubleSide }), sign: flat({ map: signs.solid, emissiveMap: signs.solid, emissive: C(0xffffff), emissiveIntensity: 0.07, roughness: 0.5 }),
     signlit: flat({ map: signs.solid, emissiveMap: signs.solid, emissive: C(0xffffff), emissiveIntensity: 0.42, roughness: 0.3 }), signcut: flat({ map: signs.cut, emissiveMap: signs.cut, emissive: C(0xffffff), emissiveIntensity: 0.22, roughness: 0.35, alphaTest: 0.42, side: THREE.DoubleSide }),
+    shop: shopGlass(T.shop_in, T.shop_cut), goods: goodsMat(T.shop_cut),
     railglass: flat({ color: 0x9fb4b8, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.1, depthWrite: false }, 0),
     mobj: reuse('mobj'), mglass: flat({ map: inter, emissiveMap: inter, emissive: C(0xffffff), emissiveIntensity: 0.3, roughness: 0.05, envMapIntensity: 1.5 }, 0), mtrim1: reuse('mtrim1'), mtrim2: reuse('mtrim2'), ac: Object.assign(wetify(acTex.clone()), { vertexColors: true }),
   };
@@ -185,8 +217,10 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
 
   /* ---- Bina parçaları (yerel eksen: u = cephe boyunca, v = yukarı, w = sokağa doğru) ---- */
   function glassQuad(B, k, u0, u1, v0, v1, w, cell) { const [x, y, s] = cell; const e = 0.006; B.quad(k, [u0, v0, w], [u1, v0, w], [u1, v1, w], [u0, v1, w], [x + e, y + e, x + s[0] - e, y + e, x + s[0] - e, y + s[1] - e, x + e, y + s[1] - e], WHITE); }
-  const winCell = () => { const k = Math.random() < 0.82 ? pick([0, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15]) : pick([1, 6, 11]); return [(k % 8) / 8, k < 8 ? 0.25 : 0, [1 / 8, 0.25]]; };
-  const shopCell = () => [randi(0, 3) / 4, 0.5, [0.25, 0.5]];
+  const winCell = () => { const k = Math.random() < 0.82 ? pick([0, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15]) : pick([1, 6, 11]); return [(k % 8) / 8, k < 8 ? 0.5 : 0, [1 / 8, 0.5]]; };
+  // dükkân camı: konum metre cinsinden uv'ye, tür/genişlik/kapı yönü köşe rengine yazılır
+  const shopQuad = (B, si, W, right, a, y, u0, u1, v0, v1, w) => { const q = (v) => v * v; B.quad('shop', [u0, v0, w], [u1, v0, w], [u1, v1, w], [u0, v1, w], [u0 - a, v0 - y, u1 - a, v0 - y, u1 - a, v1 - y, u0 - a, v1 - y], new THREE.Color().setRGB(q((si + 0.5) / 32), q(W / 8), q(right ? 0.8 : 0.2))); };
+  const cutUV = (j, x0 = 0, x1 = 1, e = 0.004) => { const c = j % 4, r = j >> 2; return [(c + x0) / 4 + e / 4, 1 - (r + 1 - e) / 11, (c + x1) / 4 - e / 4, 1 - (r + e) / 11]; };
   function reveal(B, k, u0, u1, v0, v1, d, col) {
     B.quad(k, [u0, v0, 0], [u0, v0, -d], [u0, v1, -d], [u0, v1, 0], [0, v0, d, v0, d, v1, 0, v1], col, [1, 0, 0]); B.quad(k, [u1, v0, -d], [u1, v0, 0], [u1, v1, 0], [u1, v1, -d], [0, v0, d, v0, d, v1, 0, v1], col, [-1, 0, 0]);
     B.quad(k, [u0, v1, -d], [u1, v1, -d], [u1, v1, 0], [u0, v1, 0], [u0, 0, u1, 0, u1, d, u0, d], col, [0, -1, 0]); B.quad(k, [u0, v0, 0], [u1, v0, 0], [u1, v0, -d], [u0, v0, -d], [u0, 0, u1, 0, u1, d, u0, d], col, [0, 1, 0]);
@@ -215,17 +249,17 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
 
   const face = (B, k, x0, x1, y0, y1, w, q, col = WHITE) => B.quad(k, [x0, y0, w], [x1, y0, w], [x1, y1, w], [x0, y1, w], [q[0], q[1], q[2], q[1], q[2], q[3], q[0], q[3]], col);
   const ALU = C(0xb9bcbd);
-  function shopSign(B, D, s, u0, u1, y, top, GH) {
-    const si = nextShop(), S_ = SHOPS[si], uc = (u0 + u1) / 2, sh = Math.min((u1 - u0 - 0.24) / 6.4, 0.74), sw = sh * 6.4, x0 = uc - sw / 2, x1 = uc + sw / 2, sy = top + 0.07, y1 = sy + sh;
+  function shopSign(B, D, s, u0, u1, y, top, GH, si) {
+    const S_ = SHOPS[si], uc = (u0 + u1) / 2, sh = Math.min((u1 - u0 - 0.24) / 6.4, 0.74), sw = sh * 6.4, x0 = uc - sw / 2, x1 = uc + sw / 2, sy = top + 0.07, y1 = sy + sh;
     const lit = S_.t === 'box', P = lit ? 0.2 : S_.t === 'ch' ? 0.1 : 0.06, fr = lit ? ALU : S_.t === 'wood' ? C(0x2a1a10) : DARKM, m = 0.035;
     // gövde + öne taşan profil çerçeve
     B.box('metal', x0 - m, x1 + m, sy - m, y1 + m, 0, P, fr, 'LRTD');
     B.box('metal', x0 - m, x1 + m, y1, y1 + m, P - 0.02, P + 0.02, fr, 'FTD'); B.box('metal', x0 - m, x1 + m, sy - m, sy, P - 0.02, P + 0.02, fr, 'FTD'); B.box('metal', x0 - m, x0, sy, y1, P - 0.02, P + 0.02, fr, 'FR'); B.box('metal', x1, x1 + m, sy, y1, P - 0.02, P + 0.02, fr, 'FL');
     face(B, lit ? 'signlit' : 'sign', x0, x1, sy, y1, P, uvOf('fascia', si));
     if (S_.li != null) { // kutu harfler: üst üste kesilmiş katmanlar gerçek kalınlık verir
-      const q = uvOf('letter', S_.li), side = C(S_.fg).multiplyScalar(0.42);
-      for (let k = 1; k <= 4; k++) face(D, 'signcut', x0, x1, sy, y1, P + k * 0.014, q, side);
-      face(B, 'signcut', x0, x1, sy, y1, P + 0.07, q);
+      const q = uvOf('letter', S_.li), side = C(S_.fg).multiplyScalar(0.2);
+      for (let k = 1; k <= 4; k++) face(D, 'signcut', x0, x1, sy, y1, P + k * 0.0075, q, side);
+      face(B, 'signcut', x0, x1, sy, y1, P + 0.036, q);
     } else if (!lit) for (const q of [-0.32, 0, 0.32]) { const x = uc + q * sw; // kuğu boynu lambalar
       D.tube('metal', [x, y1 + 0.03, 0.03], [x, y1 + 0.17, 0.16], 0.012, DARKM, 5); D.tube('metal', [x, y1 + 0.17, 0.16], [x, y1 + 0.15, 0.4], 0.012, DARKM, 5); D.tube('metal', [x, y1 + 0.16, 0.4], [x, y1 + 0.06, 0.43], 0.055, DARKM, 7); }
     // bayrak tabela: yalnızca tabelanın üstünde boş duvar kaldıysa
@@ -238,6 +272,37 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     D.box('metal', bx - 0.05, bx + 0.05, by + H2 * 0.2, by + H2 * 0.8, 0, 0.015, DARKM, 'FLRT');
   }
 
+  /* ---- Kaldırıma taşan eşya: manav tezgâhı, çiçek kovaları, masa-sandalye, menü panosu, berber direği ---- */
+  const WOOD = C(0x8a6238), busy = [];
+  function frontage(B, D, s, si, ga, gb, da, db, right) {
+    const ic = SHOPS[si].ic, gy = (u) => h(s * u) + 0.17, mark = (u) => busy.push([s, B.zc + s * u]), dc = (da + db) / 2, side = right ? da - 0.35 : db + 0.35;
+    if (ic === 'apple' || (ic === 'basket' && Math.random() < 0.7)) {
+      let fr = randi(0, 5); const n = Math.max(1, Math.floor((gb - ga) / 1.22)), o = (gb - ga - n * 1.2) / 2;
+      for (let i = 0; i < n; i++) { const p = ga + o + i * 1.2, q = p + 1.18, g = gy((p + q) / 2); mark((p + q) / 2);
+        for (const [w0, w1, y0, y1] of [[0.5, 1.0, 0.42, 0.56], [0.06, 0.52, 0.76, 0.92]]) {
+          const t = cutUV(36 + (fr++ % 6)); B.quad('goods', [p, g + y0, w1], [q, g + y0, w1], [q, g + y1, w0], [p, g + y1, w0], [t[0], t[1], t[2], t[1], t[2], t[3], t[0], t[3]], WHITE);
+          D.box('metal', p, q, g + y0 - 0.1, g + y0 + 0.012, w1 - 0.02, w1 + 0.005, WOOD, 'FT'); D.box('metal', p, q, g - 0.2, g + y0 - 0.1, w1 - 0.09, w1 - 0.05, C(0x2f5a35), 'F'); for (const x of [p, q - 0.02]) { D.quad('metal', [x, g - 0.2, w0], [x, g - 0.2, w1], [x, g + y0, w1], [x, g + y1, w0], [0, 0, 1, 0, 1, 1, 0, 1], WOOD, [x === p ? -1 : 1, 0, 0]); D.quad('metal', [x + 0.02, g - 0.2, w1], [x + 0.02, g - 0.2, w0], [x + 0.02, g + y1, w0], [x + 0.02, g + y0, w1], [0, 0, 1, 0, 1, 1, 0, 1], WOOD, [x === p ? -1 : 1, 0, 0]); }
+          for (const x of [p + 0.3, p + 0.88]) D.box('metal', x - 0.07, x + 0.07, g + y0 - 0.06, g + y0 + 0.05, w1 + 0.006, w1 + 0.012, C(x > p + 0.5 ? 0xf6e27a : 0xf4f1e6), 'FLRT'); } }
+    } else if (ic === 'flower') {
+      for (let r = 0; r < 2; r++) for (let u = ga + 0.3 + r * 0.25, i = 0; u < gb - 0.2; u += 0.52, i++) { const g = gy(u) - 0.02, w = 0.28 + r * 0.42, j = 42 + randi(0, 1), hf = randi(0, 1), t = cutUV(j, hf / 2, hf / 2 + 0.5), z = r ? 0.62 : 0.8; if (!r) mark(u);
+        for (const a of [0, 1.05, -1.05]) { const cx = Math.cos(a) * z / 2, sx = Math.sin(a) * z / 2; D.quad('goods', [u - cx, g, w + sx], [u + cx, g, w - sx], [u + cx, g + z, w - sx], [u - cx, g + z, w + sx], [t[0], t[1], t[2], t[1], t[2], t[3], t[0], t[3]], WHITE, [0, 0.45, 0.9]); } }
+    } else if (['cup', 'tea', 'cake'].includes(ic)) {
+      const col = pick([DARKM, C(0x6b1f1c), C(0x24473c)]), top = pick([WOOD, C(0xd9d4c8)]);
+      for (const u of gb - ga > 2.6 ? [ga + 0.75, gb - 0.65] : [(ga + gb) / 2]) { const g = gy(u), w = 0.72; mark(u);
+        B.tube('metal', [u, g + 0.7, w], [u, g + 0.735, w], 0.33, col, 16); { const n = 16; for (let i = 0; i < n; i += 2) { const P = (k) => [u + Math.cos(k / n * 6.2832) * 0.325, g + 0.736, w - Math.sin(k / n * 6.2832) * 0.325]; B.quad('metal', [u, g + 0.736, w], P(i), P(i + 1), P(i + 2), [0, 0, 1, 0, 1, 1, 0, 1], top, [0, 1, 0]); } }
+        D.tube('metal', [u, g, w], [u, g + 0.7, w], 0.025, col, 6); D.box('metal', u - 0.2, u + 0.2, g, g + 0.02, w - 0.03, w + 0.03, col, 'FLRT'); D.box('metal', u - 0.03, u + 0.03, g, g + 0.02, w - 0.2, w + 0.2, col, 'FLRT');
+        for (const e of [-1, 1]) { const cu = u + e * 0.56, c0 = cu - 0.19, c1 = cu + 0.19, yy = gy(cu); D.box('metal', c0, c1, yy + 0.43, yy + 0.46, w - 0.19, w + 0.19, top, 'FLRTD'); for (const lu of [c0 + 0.015, c1 - 0.015]) for (const lw of [w - 0.17, w + 0.17]) { const bk = (lu > cu) === (e > 0); D.tube('metal', [lu, yy, lw], [lu, yy + (bk ? 0.86 : 0.43), lw], 0.012, col, 4); } const bu = e > 0 ? c1 - 0.025 : c0 + 0.005; for (const v of [0.6, 0.76]) D.box('metal', bu, bu + 0.02, yy + v, yy + v + 0.09, w - 0.18, w + 0.18, top, 'FLRTDB'); }
+        for (const [a, b] of [[-0.1, 0.08], [0.12, -0.06]]) { D.tube('metal', [u + a, g + 0.736, w + b], [u + a, g + 0.8, w + b], 0.032, C(ic === 'tea' ? 0x8f2a08 : 0xf1eee6), 7); } }
+    }
+    if (['doner', 'fork', 'toast', 'ring', 'cup'].includes(ic)) { // ayaklı menü panosu, sokağa dik durur
+      const u = side, g = gy(u), w = 0.95; if (ic !== 'cup' || gb - ga < 2.6) { mark(u); const q = uvOf('vinyl', N_VINYL - 1), k = (q[2] - q[0]) / 512, t = [q[0] + 150 * k, q[2] - 150 * k];
+        for (const f of [-1, 1]) { const x0 = u + f * 0.2, x1 = u + f * 0.03, e = f * 0.008, P = (o, wA, wB) => [[x0 + o, g + 0.12, wA], [x0 + o, g + 0.12, wB], [x1 + o, g + 0.98, wB], [x1 + o, g + 0.98, wA]], n = [f, 0.2, 0]; const a = f > 0 ? w + 0.29 : w - 0.29, b = f > 0 ? w - 0.29 : w + 0.29; B.quad('metal', ...P(0, a, b), [0, 0, 1, 0, 1, 1, 0, 1], C(0x3a2618), n); B.quad('metal', ...P(-e, b, a), [0, 0, 1, 0, 1, 1, 0, 1], C(0x2a1a10), [-f, 0, 0]); const m = f > 0 ? -0.04 : 0.04; B.quad('signcut', ...P(e, a + m, b - m), [t[0], q[1], t[1], q[1], t[1], q[3], t[0], q[3]], WHITE, n); for (const c of [a, b]) D.tube('metal', [x0, g, c], [x1, g + 1.0, c], 0.014, WOOD, 4); } }
+    }
+    if (si === 4) { const u = right ? da - 0.05 : db + 0.05, g = gy(u) + 1.35, w = 0.16, n = 9, R = 0.055, cs = [C(0xf4f2ec), C(0xb3171f), C(0xf4f2ec), C(0x1f3f8f), C(0xf4f2ec), C(0xb3171f), C(0xf4f2ec), C(0x1f3f8f), C(0xf4f2ec)]; // berber direği
+      for (let r = 0; r < 12; r++) for (let i = 0; i < n; i++) { const P = (k, y) => { const a = (k + y * 0.75) / n * 6.2832; return [u + Math.sin(a) * R, g + y * 0.05, w + Math.cos(a) * R]; }; D.quad('metal', P(i, r), P(i + 1, r), P(i + 1, r + 1), P(i, r + 1), [0, 0, 1, 0, 1, 1, 0, 1], cs[i]); }
+      for (const y of [g - 0.06, g + 0.6]) { B.tube('metal', [u, y, w], [u, y + 0.06, w], 0.068, ALU, 10); D.box('metal', u - 0.02, u + 0.02, y, y + 0.05, 0, w, ALU, 'LRTD'); } }
+  }
+
   // Zemin kat: yokuşu izleyen, her biri kendi kotunda dükkânlar
   function groundFloor(B, D, w, GH, s, style, wk, wc, o) {
     const n = Math.max(2, Math.round(w / 4.8)), uw = w / n, pk = style === 'neo' ? 'stone' : pick(['stone', 'concrete', wk]), pc = pk === wk ? wc : tint(pick([0xffffff, 0xb8b2a8, 0x8f8c88]));
@@ -248,22 +313,24 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
       const fc = pick([DARKM, C(0x3a2a1e), C(0x55585c), C(0x26332d), C(0x6b1f1c)]);
       if (Math.random() < 0.16) { reveal(B, pk, a, b, low, top, 0.18, pc); B.wall('shutter', a, b, low, top, -0.16, tint(pick([0xffffff, 0x9fb0b8, 0xa9b89c, 0xc8a58a])), o); }
       else {
-        reveal(B, pk, a, b, low, top, d, pc); const dw = 1.0, right = Math.random() < 0.5, da = right ? b - dw - 0.06 : a + 0.06, db = da + dw, ga = right ? a : db + 0.1, gb = right ? da - 0.1 : b;
+        reveal(B, pk, a, b, low, top, d + 0.06, pc); const dw = 1.0, right = Math.random() < 0.5, da = right ? b - dw - 0.06 : a + 0.06, db = da + dw, ga = right ? a : db + 0.1, gb = right ? da - 0.1 : b;
         B.wall('metal', a, b, top - 0.32, top, -d + 0.06, fc); B.wall('metal', a, b, low, top, -d - 0.04, fc); // üst kasa, arka dolgu
         B.box('stone', ga, gb, low, y + 0.42, -d, -d + 0.14, tint(0x8c8882), 'FT');
-        const c = shopCell(), W = (b - a); const cc = (p, q) => [c[0] + c[2][0] * (p - a) / W, c[1], [c[2][0] * (q - p) / W, c[2][1]]];
-        glassQuad(B, 'glass', ga, gb, y + 0.42, top - 0.32, -d + 0.03, cc(ga, gb)); frame(B, ga, gb, y + 0.42, top - 0.32, -d + 0.04, fc, { t: 0.06, mull: gb - ga > 2.4 ? 1 : 0, trans: 0.8 });
-        glassQuad(B, 'glass', da, db, y + 0.12, top - 0.32, -d - 0.02, cc(da, db)); frame(B, da, db, y + 0.02, top - 0.32, -d - 0.01, fc, { t: 0.1, mull: 0, trans: 0.42 }); B.box('metal', right ? da + 0.14 : db - 0.17, right ? da + 0.17 : db - 0.14, y + 0.9, y + 1.35, -d + 0.05, -d + 0.09, C(0xc9c4b8), 'FLR');
+        const si = nextShop(), S_ = SHOPS[si], W = b - a;
+        if (Math.random() < 0.6) { const cc = C(S_.bg).multiplyScalar(0.72), P = 0.03; for (const [p, q] of [[u0 + 0.02, a], [b, u1 - 0.02]]) { B.box('metal', p, q, low, top, 0, P, cc, 'FLR'); B.box('stone', p - 0.005, q + 0.005, low, y + 0.44, 0, P + 0.02, tint(0x6f6b66), 'FLRT'); } B.box('metal', u0 + 0.02, u1 - 0.02, top - 0.02, top + 0.05, 0, P + 0.02, cc, 'FD'); } // dükkân renginde cephe kaplaması
+        B.box('metal', a, b, top - 0.34, top, -d + 0.05, -0.06, fc, 'FD'); for (let q = 1; q < 5; q++) B.box('metal', a, b, top - 0.34 + q * 0.066, top - 0.334 + q * 0.066, -0.06, -0.055, DARKM, 'F'); // kepenk kutusu
+        shopQuad(B, si, W, right, a, y + 0.17, ga, gb, y + 0.42, top - 0.32, -d + 0.03); frame(B, ga, gb, y + 0.42, top - 0.32, -d + 0.04, fc, { t: 0.06, mull: gb - ga > 2.4 ? 1 : 0, trans: 0.8 });
+        shopQuad(B, si, W, right, a, y + 0.17, da, db, y + 0.12, top - 0.32, -d - 0.02); frame(B, da, db, y + 0.02, top - 0.32, -d - 0.01, fc, { t: 0.1, mull: 0, trans: 0.42 }); B.box('metal', right ? da + 0.14 : db - 0.17, right ? da + 0.17 : db - 0.14, y + 0.9, y + 1.35, -d + 0.05, -d + 0.09, C(0xc9c4b8), 'FLR');
         B.box('concrete', da - 0.1, db + 0.1, low, y + 0.02, -d, 0.02, C(0xb9b4aa), 'FT');
         if (Math.random() < 0.55) { // tente
-          const ac = pick([[0x7c2323, 0xe9e2d2], [0x24473c, 0xe9e2d2], [0x25364f, 0xdfd9cb], [0x8a5a2a, 0xefe6d0], [0x3b3b3d, 0x3b3b3d], [0x5e1f22, 0x5e1f22]]), t0 = top - 0.05, P = 1.15, dr = 0.52, m = Math.round((b - a) / 0.34);
-          for (let q = 0; q < m; q++) { const x0 = a + (b - a) * q / m, x1 = a + (b - a) * (q + 1) / m, col = C(ac[q % 2]); B.quad('cloth', [x0, t0 - dr, P], [x1, t0 - dr, P], [x1, t0, 0.02], [x0, t0, 0.02], [0, 0, 1, 0, 1, 1, 0, 1], col); B.quad('cloth', [x0, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr, P], [x0, t0 - dr, P], [0, 0, 1, 0, 1, 1, 0, 1], col); }
+          const base = C(S_.bg), pale = base.r + base.g + base.b > 1.5, own = pale ? C(S_.fg) : base, ac = pick([[own, C(0xe9e2d2)], [own, own], [own, C(0xe9e2d2)]]), t0 = top - 0.05, P = 1.15, dr = 0.52, m = Math.round((b - a) / 0.34);
+          for (let q = 0; q < m; q++) { const x0 = a + (b - a) * q / m, x1 = a + (b - a) * (q + 1) / m, col = ac[q % 2]; B.quad('cloth', [x0, t0 - dr, P], [x1, t0 - dr, P], [x1, t0, 0.02], [x0, t0, 0.02], [0, 0, 1, 0, 1, 1, 0, 1], col); B.quad('cloth', [x0, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr, P], [x0, t0 - dr, P], [0, 0, 1, 0, 1, 1, 0, 1], col); }
           for (const x of [a + 0.03, b - 0.03]) B.tube('metal', [x, t0 - dr - 0.02, 0.02], [x, t0 - dr, P], 0.014, DARKM, 4);
         }
         if (Math.random() < 0.62) { // cama yapıştırılmış yazı
-          const vw = Math.min(gb - ga - 0.3, 1.15); if (vw > 0.6) { const vi = randi(0, N_VINYL - 1), vx = (ga + gb) / 2 + (gb - ga > 2.4 ? (Math.random() < 0.5 ? -1 : 1) * (gb - ga) / 4 : 0), cw = Math.min(vw, (gb - ga > 2.4 ? (gb - ga) / 2 : gb - ga) - 0.16); face(D, 'signcut', vx - cw / 2, vx + cw / 2, y + 1.15, y + 1.15 + cw / 2, -d + 0.055, uvOf('vinyl', vi)); }
+          const vw = Math.min(gb - ga - 0.3, 1.15); if (vw > 0.6) { const vi = pick(/cup|doner|ring|fork|toast/.test(S_.ic) ? [0, 2, 3, 4, 5, 6, 7] : [0, 1, 3, 4, 5, 6]), vx = (ga + gb) / 2 + (gb - ga > 2.4 ? (Math.random() < 0.5 ? -1 : 1) * (gb - ga) / 4 : 0), cw = Math.min(vw, (gb - ga > 2.4 ? (gb - ga) / 2 : gb - ga) - 0.16); face(D, 'signcut', vx - cw / 2, vx + cw / 2, y + 1.15, y + 1.15 + cw / 2, -d + 0.055, uvOf('vinyl', vi)); }
         }
-        shopSign(B, D, s, u0, u1, y, top, GH);
+        shopSign(B, D, s, u0, u1, y, top, GH, si); frontage(B, D, s, si, ga, gb, da, db, right);
       }
       { const nu = u0 + 0.16, ny = h(s * nu) + 1.9; D.box('metal', nu - 0.105, nu + 0.105, ny - 0.005, ny + 0.205, 0, 0.012, DARKM, 'LRTD'); face(D, 'sign', nu - 0.1, nu + 0.1, ny, ny + 0.2, 0.014, uvOf('num', (s > 0 ? 0 : 8) + (doorNo[s > 0 ? 0 : 1]++ % 8))); } // kapı numarası
     }
@@ -271,7 +338,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
 
   function building(B, D, s, zc, w) {
     const r = Math.random(), style = r < 0.4 ? 'apt' : r < 0.6 ? 'neo' : r < 0.82 ? 'brick' : 'office';
-    const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, s), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-s, 0, 0)).setPosition(s * FRONT, h(zc), zc); B.at(M); D.at(M);
+    const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, s), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-s, 0, 0)).setPosition(s * FRONT, h(zc), zc); B.at(M); D.at(M); B.zc = zc;
     const o = rand(0, 20), GH = 3.95 + w / 2 * SLOPE + 0.12, dep = 13;
     const fh = style === 'office' ? 3.5 : style === 'neo' ? 3.3 : 3.05, nf = style === 'office' ? randi(7, 13) : randi(3, style === 'neo' ? 4 : 6), H = GH + nf * fh;
     const wk = style === 'brick' ? pick(['brick', 'brick', 'brickd']) : style === 'office' ? pick(['concrete', 'stone']) : 'plaster';
@@ -353,6 +420,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
       for (const w of ws) { B.bp = randi(0, 3); B.rs = randi(0, 2); building(B, D, s, z - w / 2, w); z -= w; }
     }
     // sokak eşyası
+    const free = (s, z, r) => !busy.some(([S, Z]) => S === s && Math.abs(Z - z) < r);
     const L = { lamp: [], poplar: [], bench: [], hydrant: [], planter: [], utility: [], manhole: [], can0: [], carton: [], pot: [] };
     const pt = (n, x, z, ry = 0, sc = 1, y = kh) => L[n].push(mt(x, h(z) + y, z, sc, sc, sc, ry));
     for (const s of [-1, 1]) for (let i = 0; i < 6; i++) {
@@ -361,8 +429,9 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
       else { pt('poplar', x + s * 0.15, z, rand(0, 6.28), rand(0.72, 0.95), kh - 0.05); for (const [a, b, c, e] of [[-0.55, 0.55, 0.47, 0.55], [-0.55, 0.55, -0.55, -0.47], [0.47, 0.55, -0.55, 0.55], [-0.55, -0.47, -0.55, 0.55]]) { B.at(mt(x + s * 0.15, h(z) + kh, z)); B.box('kerb', a, b, -0.1, 0.07, c, e, C(0x9d978c), 'FLRTB'); } B.quad('pave', [-0.47, 0.03, 0.47], [0.47, 0.03, 0.47], [0.47, 0.03, -0.47], [-0.47, 0.03, -0.47], [0, 0, 0.9, 0, 0.9, 0.9, 0, 0.9], C(0x3b2d20)); }
       const zz = z - 4, xw = s * (FRONT - 0.42), r = Math.random();
       if (r < 0.18) pt('bench', s * (ROAD_HALF + CURB + 0.7), zz, s > 0 ? -Math.PI / 2 : Math.PI / 2); else if (r < 0.3) pt('hydrant', x, zz, rand(0, 6)); else if (r < 0.48) pt('planter', x + s * 0.1, zz, Math.PI / 2); else if (r < 0.6) pt('can0', x, zz, rand(0, 6), 0.8); else if (r < 0.7) pt('utility', x + s * 0.1, zz, -s * Math.PI / 2);
-      if (Math.random() < 0.3) { pt('pot', xw + s * 0.02, zz + 2, rand(0, 6), 0.75); if (Math.random() < 0.6) pt('pot', xw + s * 0.02, zz + 2.7, rand(0, 6), 0.65); } else if (Math.random() < 0.2) { pt('carton', xw - s * 0.05, zz + 2.4, rand(-0.3, 0.3), 0.55); pt('carton', xw - s * 0.02, zz + 3.0, rand(-0.3, 0.3), 0.48); }
+      if (free(s, zz + 2.5, 1.5)) if (Math.random() < 0.3) { pt('pot', xw + s * 0.02, zz + 2, rand(0, 6), 0.75); if (Math.random() < 0.6) pt('pot', xw + s * 0.02, zz + 2.7, rand(0, 6), 0.65); } else if (Math.random() < 0.2) { pt('carton', xw - s * 0.05, zz + 2.4, rand(-0.3, 0.3), 0.55); pt('carton', xw - s * 0.02, zz + 3.0, rand(-0.3, 0.3), 0.48); }
     }
+    busy.length = 0;
     // trafik işaretleri: kaldırım kenarında, lamba ile ağaç arasında
     for (const [s, slot] of [[1, randi(0, 2)], [-1, randi(3, 5)]]) { const z = Q - 4 - slot * 8 + (s > 0 ? 2 : -1) - 2, x = s * (ROAD_HALF + CURB + 0.3), yb = h(z) + kh; B.at(mt(x, yb, z)); const POLE = C(0x9a9d9e), q = uvOf('traffic', randi(0, N_TRAFFIC - 1));
       B.tube('metal', [0, -0.1, 0], [0, 2.85, 0], 0.03, POLE, 7); face(B, 'signcut', -0.3, 0.3, 2.2, 2.8, 0.045, q); B.quad('signcut', [0.3, 2.2, 0.038], [-0.3, 2.2, 0.038], [-0.3, 2.8, 0.038], [0.3, 2.8, 0.038], [q[2], q[1], q[0], q[1], q[0], q[3], q[2], q[3]], C(0x000000)); for (const y of [2.38, 2.6]) D.at(mt(x, yb, z)), D.box('metal', -0.05, 0.05, y, y + 0.03, -0.035, 0.036, POLE, 'BLRTD'); }

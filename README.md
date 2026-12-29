@@ -31,8 +31,10 @@ Yokuş aşağı uzanan bir şehir caddesinde üstüne gelen araçlardan, koliler
 | `quests.js` | Görevler ve kıyafetler |
 | `card.js` | Skor kartı görseli |
 | `gfx/core.js` | Işık, gökyüzü, yağmur, son işlem, kalite kademeleri |
-| `gfx/city.js` | Yol, binalar, sokak eşyası |
+| `gfx/city.js` | Yol, binalar, dükkânlar, sokak eşyası |
+| `assets/shop_in.webp`, `assets/shop_cut.webp` | Dükkân içleri ve vitrin ürünleri (bu proje için 3B hazırlanıp görüntüye çevrildi) |
 | `gfx/actors.js` | Araçlar, engeller, karakter |
+| `tools/shop-bake.html` | Dükkân resimlerini üreten araç (oyun kullanmaz) |
 
 ## Yerelde çalıştırma
 

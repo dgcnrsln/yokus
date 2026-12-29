@@ -81,7 +81,7 @@ core.placeSun(0, h(-30), -30);
 core.setTier(TIERS[START_TIER]);
 
 const loadBar = document.querySelector('#loading .bar i');
-let loadDone = 0; const LOAD_N = 30;
+let loadDone = 0; const LOAD_N = 32;
 function loadTick() { loadDone++; loadBar.style.width = `${Math.min(100, (loadDone / LOAD_N) * 100)}%`; }
 const nextFrame = () => new Promise((r) => setTimeout(r, 0));
 const ASSETS = LOW ? 'assets/m/' : 'assets/'; // m: telefon için küçültülmüş dokular
