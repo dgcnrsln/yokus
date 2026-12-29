@@ -12,6 +12,20 @@ Yokuş aşağı uzanan bir şehir caddesinde üstüne gelen araçlardan, koliler
 | İleri / geri | W S veya ↑ ↓ | Dokun ve sürükle |
 | Duraklat | P veya Esc | Duraklat butonu |
 
+## Grafik
+
+- WebGL2 + Three.js: PBR malzemeler, HDRI gökyüzü, sokaktan alınan yansımalar, gerçek zamanlı gölge, ortam kapatması, parlama ve sinematik renk.
+- Menüdeki **Grafik** düğmesi: Otomatik, Ultra, Yüksek, Orta, Düşük. Otomatik modda kare hızı düşerse çözünürlük ve ayrıntı kendiliğinden azalır.
+- Menüdeki **Hava** düğmesi: Değişken, Güneşli, Yağmurlu.
+- Model, doku ve gökyüzü kaynakları: [CREDITS.md](CREDITS.md)
+
+| Dosya | İçerik |
+| --- | --- |
+| `game.js` | Oynanış, arayüz, ses |
+| `gfx/core.js` | Işık, gökyüzü, yağmur, son işlem, kalite kademeleri |
+| `gfx/city.js` | Yol, binalar, sokak eşyası |
+| `gfx/actors.js` | Araçlar, engeller, karakter |
+
 ## Yerelde çalıştırma
 
 ```

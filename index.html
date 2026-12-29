@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>YOKUŞ: SONUNA KADAR</title>
-<meta name="claude:search" content="Yokuş: Sonuna Kadar, yokuş aşağı uzanan bir şehir caddesinde üstüne gelen arabalardan, kamyonlardan, kolilerden ve düşen eşyalardan kaçtığın sonsuz bir 3D arcade hayatta kalma oyunu. Klavye veya dokunmatik joystick ile sağa-sola, ileri-geri koşup çarpmadan en uzun süre dayanmaya çalışırsın. Renkli, stilize bir Three.js şehir sahnesi; süre sayacı, rekor ve seviye sistemi var. Endless runner / dodge oyunu.">
+<meta name="claude:search" content="Yokuş: Sonuna Kadar, yokuş aşağı uzanan bir şehir caddesinde üstüne gelen arabalardan, kamyonlardan, kolilerden ve düşen eşyalardan kaçtığın sonsuz bir 3D arcade hayatta kalma oyunu. Klavye veya dokunmatik joystick ile sağa-sola, ileri-geri koşup çarpmadan en uzun süre dayanmaya çalışırsın. Gerçekçi, sinematik bir Three.js şehir sahnesi (güneşli ve yağmurlu hava); süre sayacı, rekor ve seviye sistemi var. Endless runner / dodge oyunu.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;800;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
 <style>
 /*
 VOICE: loud, sunny arcade — a summer afternoon street race.
-IDEA: a hand-painted shop sign / street poster on a steep city street.
+IDEA: bold signboard UI over a photoreal, golden-hour city street.
 PICTURE: the live 3D street itself fills the whole screen; UI floats on it as signboards.
 COLOUR and TYPE: tomato orange #ff5a2c, sun yellow #ffd23f, asphalt ink #1d1f2b, white; Baloo 2 + Nunito, timer in JetBrains Mono.
 LAYOUT: full-bleed canvas, centred signboard panels, HUD pinned top, touch joystick bottom-left.
@@ -46,6 +46,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#87b8e0;font-family:Nu
 .how{background:rgba(29,31,43,.86);border:3px solid var(--ink);border-radius:14px;padding:12px 16px;width:100%;text-align:left;font-size:15px;font-weight:600}
 .how summary{cursor:pointer;font-family:"Baloo 2",sans-serif;font-weight:800;font-size:20px;color:var(--y);list-style:none;text-align:center}
 .how summary::-webkit-details-marker{display:none}
+.cred{padding:6px 14px;font-size:13px}.cred summary{font-size:14px;color:var(--w)}.cred a{color:var(--y)}
 .how ul{margin:10px 0 2px;padding-left:20px;line-height:1.5}
 kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padding:0 6px;font:800 13px "JetBrains Mono",monospace;box-shadow:0 2px 0 #999}
 /* HUD */
@@ -80,8 +81,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
 #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#1d1f2b;z-index:30;font-family:"Baloo 2",sans-serif;font-weight:800;font-size:28px;color:var(--y)}
 #loading .bar{width:220px;height:14px;border:3px solid #fff;border-radius:10px;overflow:hidden}
-#loading .bar i{display:block;height:100%;width:30%;background:var(--o);animation:load 1s ease-in-out infinite alternate}
-@keyframes load{to{width:100%}}
+#loading .bar i{display:block;height:100%;width:4%;background:var(--o);transition:width .3s}
 #err{display:none;font-family:Nunito,sans-serif;font-size:15px;color:#fff;max-width:420px;text-align:center}
 @media(max-width:600px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.timer{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
 @media(prefers-reduced-motion:reduce){.btn.play,.newrec{animation:none}}
@@ -122,9 +122,15 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
         <li><kbd>P</kbd> / <kbd>Esc</kbd>: duraklat.</li>
       </ul>
     </details>
+    <details class="how cred">
+      <summary>Modeller ve lisanslar</summary>
+      <ul><li><a href="https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6" target="_blank" rel="noopener">Kiri '10</a>, <a href="https://sketchfab.com/3d-models/055ff8a21b8d4d279debca089e2fafcd" target="_blank" rel="noopener">Ace '11</a>, <a href="https://sketchfab.com/3d-models/2866efdfa943484391ef8313768e074d" target="_blank" rel="noopener">Urban '10</a>, <a href="https://sketchfab.com/3d-models/22abe5284d4c4b55920b8462eb24a8c1" target="_blank" rel="noopener">Sigil '07</a>, <a href="https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f" target="_blank" rel="noopener">Shvan '92</a>, <a href="https://sketchfab.com/3d-models/3be03b6a43aa41898c9ca806b8787052" target="_blank" rel="noopener">LCT 3000 '07</a>, <a href="https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa" target="_blank" rel="noopener">LCT 3000 '95</a> — Daniel Zhabotinsky</li><li><a href="https://sketchfab.com/3d-models/8cdac192abd044988c314eeb6377a3a0" target="_blank" rel="noopener">Traffic cone (Game ready)</a> — PT34</li><li><a href="https://sketchfab.com/3d-models/9044ac8d545747e3959278fbe36fce8b" target="_blank" rel="noopener">Garbage Bin</a> — Daniil Kulinich</li><li><a href="https://sketchfab.com/3d-models/ec7c1d301bbc43dca5fe5f0650148d13" target="_blank" rel="noopener">Poplar Tree</a> — T_i_a_D</li><li><a href="https://sketchfab.com/3d-models/b6f6740f883b4749abac47af0045a9dd" target="_blank" rel="noopener">Business Man</a> — manoeldarochadeoliveira</li><li>Bu modeller <a href="https://creativecommons.org/licenses/by/4.0/deed.tr" target="_blank" rel="noopener">CC BY 4.0</a> lisanslıdır ve oyun için değiştirilmiştir.</li><li>Diğer modeller, dokular ve gökyüzü: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</li></ul>
+    </details>
     <div class="row">
       <button class="btn small" id="sndBtn" aria-pressed="true">🔊 Ses: Açık</button>
       <button class="btn small" id="musBtn" aria-pressed="true">🎵 Müzik: Açık</button>
+      <button class="btn small" id="gfxBtn">Grafik: Otomatik</button>
+      <button class="btn small" id="wxBtn">Hava: Değişken</button>
     </div>
   </div>
 </section>
@@ -140,6 +146,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
     <div class="row" style="margin-top:14px">
       <button class="btn small" id="sndBtn2" aria-pressed="true">🔊 Ses</button>
       <button class="btn small" id="musBtn2" aria-pressed="true">🎵 Müzik</button>
+      <button class="btn small" id="gfxBtn2">Grafik: Otomatik</button>
     </div>
   </div>
 </section>
@@ -164,11 +171,11 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 <canvas id="confetti"></canvas>
 
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
 <script type="module" src="game.js"></script>
 <script>
-setTimeout(function(){var l=document.getElementById('loading');if(l&&l.style.display!=='none'){var e=document.getElementById('err');e.style.display='block';e.textContent='Yükleme uzun sürüyor. İnternet bağlantını kontrol edip sayfayı yenile (Three.js kütüphanesi CDN üzerinden yükleniyor).';}},12000);
+setTimeout(function(){var l=document.getElementById('loading');if(l&&l.style.display!=='none'){var e=document.getElementById('err');e.style.display='block';e.textContent='Yükleme uzun sürüyor. İnternet bağlantını kontrol edip sayfayı yenile (şehir modelleri ve dokuları yaklaşık 16 MB).';}},45000);
 </script>
 </body>
 </html>
