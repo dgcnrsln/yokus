@@ -248,7 +248,7 @@ const PATTERN_CHANCE = { 1: 0, 2: 0, 3: 0.12, 4: 0.35, 5: 0.45 };
 
 /* ---------------- Oyun durumu ---------------- */
 const G_ = {
-  state: 'loading', t: 0, S: 16, flow: 1, spawnT: 0, level: 1, shake: 0, timeScale: 1,
+  state: 'loading', t: 0, S: 16, flow: 1, pace: 0, spawnT: 0, level: 1, shake: 0, timeScale: 1,
   best: parseFloat(store.get('yokus_best', '0')) || 0,
   last: parseFloat(store.get('yokus_last', '-1')),
   games: parseInt(store.get('yokus_games', '0'), 10) || 0,
@@ -709,10 +709,7 @@ function updatePlayer(dt) {
   if (p.dead) {
     p.vy -= 22 * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.x += p.vx * dt;
     if (p.y <= 0) { p.y = 0; if (Math.abs(p.vy) > 3) { p.vy = -p.vy * 0.3; dust(p.x, p.z, 4, 0xd9c6a5); } else p.vy = 0; p.vz *= 0.6; p.vx *= 0.6; }
-    p.spin += dt * (p.y > 0 ? 9 : 0);
-    p.g.position.set(p.x, h(p.z) + p.y, p.z);
-    p.body.rotation.set(-Math.min(p.spin, Math.PI / 2 + 0.1), 0, Math.min(p.spin * 0.3, 0.6));
-    p.body.position.y = 0.25;
+    p.g.position.set(p.x, h(p.z) + 0.02, p.z); // düşüşün kendisi gfx/hero.js'teki fizik benzetiminde
     return;
   }
   const run = G_.state === 'over' ? 0 : 1;
@@ -895,7 +892,7 @@ function startGame() {
   Sfx.init();
   clearObstacles(); clearParts(); resetPlayer(); resetInput();
   if (G_.state === 'over' || wxMode !== 'auto') rollWeather();
-  Object.assign(G_, { state: 'playing', t: 0, S: groundSpeed(0), flow: 1, spawnT: 0.6, level: 1, shake: 0, timeScale: 1, recFlag: false, crashT: 0, hintT: 0,
+  Object.assign(G_, { state: 'playing', t: 0, S: groundSpeed(0), flow: 1, pace: 0, spawnT: 0.6, level: 1, shake: 0, timeScale: 1, recFlag: false, crashT: 0, hintT: 0,
     pts: 0, nears: 0, trucks: 0, combo: 0, maxCombo: 1, comboT: 0, slow: 0, slowCd: 0, tgtFlag: false, wantShot: false });
   quests.start(); banners.length = 0; bannerT = 0;
   // başlangıçta yolda birkaç engel olsun
@@ -914,7 +911,7 @@ function startGame() {
 function toMenu() {
   quests.finish(); quests.refill(); banners.length = 0; bannerT = 0; $('banner').classList.remove('on');
   clearObstacles(); clearParts(); resetPlayer(); resetInput();
-  Object.assign(G_, { state: 'menu', t: 0, S: 13, flow: 1, spawnT: 1, level: 1, shake: 0, timeScale: 1 });
+  Object.assign(G_, { state: 'menu', t: 0, S: 4, flow: 1, pace: 0, spawnT: 1, level: 1, shake: 0, timeScale: 1 });
   show(ui.over, false); show(ui.pause, false); show(ui.hud, false); show(ui.menu, true);
   refreshMenu(); refreshQuests();
   Sfx.engine(0, 50);
@@ -995,7 +992,7 @@ function step(dt) {
   const st = G_.state;
   if (st === 'playing') {
     G_.t += dt;
-    G_.S = groundSpeed(G_.t);
+    G_.S = groundSpeed(G_.t); G_.pace = Math.min(1, G_.pace + dt * 2.8);
     const L = levelAt(G_.t);
     if (L !== G_.level) { G_.level = L; toast(`SEVİYE ${L}`, LEVEL_MSG[L]); Sfx.level(); }
     if (!G_.recFlag && G_.best > 0 && G_.t > G_.best) { G_.recFlag = true; ui.hTime.classList.add('rec'); toast('REKOR!', 'Yeni rekora koşuyorsun'); Sfx.recordPing(); }
@@ -1005,11 +1002,11 @@ function step(dt) {
   } else if (st === 'menu') {
     G_.menuT += dt;
     G_.spawnT -= dt;
-    if (G_.spawnT <= 0) { spawnOne(pick(['car', 'car', 'van', 'truck', 'cone', 'box']), [1, 2, 3]); G_.spawnT = rand(1.2, 2.2); }
+    if (G_.spawnT <= 0) { spawnOne(pick(['car', 'car', 'van', 'truck']), [0, 1, 3, 4]); G_.spawnT = rand(1.8, 3.4); }
   } else if (st === 'crashing' || st === 'over') {
     G_.flow = Math.max(0, G_.flow - dt * 1.2);
   }
-  updateScenery(G_.S * G_.flow * dt);
+  updateScenery(G_.S * G_.flow * G_.pace * dt); // pace: kalkışta zeminin hızlanması, yalnızca görüntü; engelleri etkilemez
   updateObstacles(dt);
   updatePlayer(dt);
   updateParts(dt);
@@ -1018,7 +1015,7 @@ function step(dt) {
     if (hit) crash(hit); else trackNear(dt);
   }
 }
-let stepD = 0, stepUp = false;
+let stepN = 0;
 function engineAudio() {
   if (G_.state !== 'playing' && G_.state !== 'menu') return;
   let best = 0, bf = 70, side = 0;
@@ -1029,8 +1026,8 @@ function engineAudio() {
     if (v > best) { best = v; bf = (o.key === 'truck' ? 48 : 68) + (o.v - G_.S) * 2 + (o.z < player.z ? 5 : -5); side = clamp((o.x - player.x) / 5, -0.85, 0.85); }
   }
   Sfx.engine(best * best * best * (G_.state === 'menu' ? 0.1 : 0.45), bf, side);
-  // adım sesi: bacak açıklığı en büyük değerden dönünce ayak yere basar
-  const sd = Math.abs(actors.hero.st.d), open = sd > stepD; if (!open && stepUp && sd > 0.3 && G_.state === 'playing') Sfx.step(rand(0.75, 1)); stepUp = open; stepD = sd;
+  // adım sesi: ayağın yere bastığı an
+  const n = actors.hero.st.steps; if (n !== stepN) { stepN = n; if (G_.state === 'playing') Sfx.step(rand(0.75, 1)); }
 }
 let lastT = performance.now(), clock = 0, hudAcc = 0;
 function frame(now) {
@@ -1062,10 +1059,10 @@ function frame(now) {
 }
 
 /* ---------------- Görüntü ayarları: hava ve grafik kalitesi ---------------- */
-const heroMode = () => (player.dead ? 'dead' : 'run');
+const heroMode = () => (player.dead ? 'dead' : G_.state === 'menu' ? 'idle' : 'run');
 function render(dt) {
   U.time.value += dt * (G_.state === 'paused' ? 0 : G_.timeScale);
-  if (G_.state !== 'paused') actors.hero.update(dt * G_.timeScale, heroMode(), G_.S, player);
+  if (G_.state !== 'paused') actors.hero.update(dt * G_.timeScale, heroMode(), G_.S * G_.flow * G_.pace, player);
   auto.tick(dt);
   core.render();
 }

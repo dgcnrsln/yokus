@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { U } from './core.js';
 import { wetify } from './city.js';
+import { createMotion } from './hero.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -84,74 +85,29 @@ export function createActors({ cars, props, man, core, lite }) {
   /* ---- Karakter: iskelet animasyonlu model ---- */
   // ceket ve pantolona yolda seçilebilen bir renk ver (ten, gömlek ve saç korunur)
   const cloth = { uTop: { value: new THREE.Color(0.52, 0.135, 0.04) }, uBot: { value: new THREE.Color(0.10, 0.12, 0.17) }, uAcc: { value: new THREE.Color(1, 1, 1) }, uPat: { value: 0 } };
-  const dress = (m) => { const f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); Object.assign(s.uniforms, cloth); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBY;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBY = position.y;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBY; uniform vec3 uTop, uBot, uAcc; uniform float uPat;').replace('#include <map_fragment>', `#include <map_fragment>
+  const dress = (m) => { const f = m.onBeforeCompile; m.onBeforeCompile = (s) => { f(s); Object.assign(s.uniforms, cloth); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTop; varying float vBY, vTop;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBY = position.y; vTop = aTop;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBY, vTop; uniform vec3 uTop, uBot, uAcc; uniform float uPat;').replace('#include <map_fragment>', `#include <map_fragment>
       { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), l = dot(c, vec3(0.333)); float k = smoothstep(0.55, 0.35, (mx - mn) / max(mx, 0.001) * step(c.b, c.r)) * smoothstep(0.42, 0.25, l) * smoothstep(1.60, 1.56, vBY) * step(0.09, vBY);
         vec3 top = uTop; if (uPat > 1.5) top = mix(top, uAcc, step(abs(vBY - 1.08), 0.03) + step(abs(vBY - 1.24), 0.03)); else if (uPat > 0.5) top = mix(top, uAcc, smoothstep(0.42, 0.5, abs(fract(vBY * 11.0) - 0.5) * 2.0 - 0.1));
-        vec3 cloth = vBY > 0.845 ? top : uBot; diffuseColor.rgb = mix(c, cloth * (0.35 + l * 6.0), k); }`); };
+        vec3 cloth = vTop > 0.5 ? top : uBot; diffuseColor.rgb = mix(c, cloth * (0.35 + l * 6.0), k); }`); };
     m.customProgramCacheKey = () => 'dress'; };
   const root = new THREE.Group(), model = man.scene; root.add(model);
   model.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (!o.material.userData.w) { o.material.userData.w = 1; o.material.roughness = 0.78; wetify(o.material, 0.4); dress(o.material); } } });
-  const mixer = new THREE.AnimationMixer(model), act = {}; for (const c of man.animations) act[/run/.test(c.name) ? 'run' : 'idle'] = mixer.clipAction(c);
-  act.run.play(); mixer.update(0.1); model.updateMatrixWorld(true); act.idle?.stop();
+  // ceket mi pantolon mu: birbirine bağlı yüzey parçaları; yere yakın inen parça pantolondur
+  model.traverse((o) => { if (!o.isMesh || o.geometry.attributes.aTop) return; const g = o.geometry, P = g.attributes.position, I = g.index, ids = new Map(), n = P.count, w = new Int32Array(n), par = []; for (let i = 0; i < n; i++) { const k = `${P.getX(i).toFixed(3)},${P.getY(i).toFixed(3)},${P.getZ(i).toFixed(3)}`; if (!ids.has(k)) { ids.set(k, par.length); par.push(par.length); } w[i] = ids.get(k); }
+    const f = (x) => { while (par[x] !== x) x = par[x] = par[par[x]]; return x; }; for (let i = 0; i < I.count; i += 3) { const a = f(w[I.getX(i)]); par[f(w[I.getX(i + 1)])] = a; par[f(w[I.getX(i + 2)])] = a; }
+    const low = {}; for (let i = 0; i < n; i++) { const r = f(w[i]); low[r] = Math.min(low[r] ?? 9, P.getY(i)); }
+    for (let i = 0; i < n; i++) { const y = P.getY(i); if (y > 0.88 && low[f(w[i])] < 0.5) { const k = Math.min(1, (y - 0.88) / 0.07) * 0.1; P.setX(i, P.getX(i) * (1 - k)); P.setZ(i, P.getZ(i) + (-0.03 - P.getZ(i)) * k * 1.4); } } // pantolonun ceket altında kalan kısmı içeri alınır, dışarı taşmasın
+    g.setAttribute('aTop', new THREE.BufferAttribute(Float32Array.from(w, (x) => (low[f(x)] > 0.5 ? 1 : 0)), 1)); });
+  const clips = {}; for (const c of man.animations) clips[/run/.test(c.name) ? 'run' : 'idle'] = c;
+  { const mx = new THREE.AnimationMixer(model), r = mx.clipAction(clips.run); r.play(); mx.update(0.1); model.updateMatrixWorld(true); r.stop(); } // boy ölçüsü koşu duruşundan alınır
   { const b = new THREE.Box3(), v = new THREE.Vector3(); model.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i += 3) { o.getVertexPosition(i, v); b.expandByPoint(v.applyMatrix4(o.matrixWorld)); } } }); const s = 1.82 / (b.max.y - b.min.y); model.scale.multiplyScalar(s); model.position.y -= b.min.y * s; root.userData.size = b.getSize(new THREE.Vector3()).toArray(); }
   model.rotation.y = Math.PI;
-  /* Bacaklar animasyon klibinden gelir; kollar, gövde, baş, sıçrama ve yön değiştirme eğilmesi
-     her karede kemiklere işlenir. Modelin kendi ekseninde ön = +z, sol = +x. */
   const bone = {}; model.traverse((o) => { if (o.isBone) bone[o.name.replace(/_0*\d+$/, '').replace(/\s/g, '_')] = o; });
-  const all = Object.values(bone), rest = all.map((b) => b.quaternion.clone());
-  const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qR = new THREE.Quaternion(), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vD = new THREE.Vector3();
-  const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-  // kemiği model eksenlerinde q kadar döndür
-  function turnWorld(b, q) { b.parent.getWorldQuaternion(qB); b.quaternion.premultiply(qA.copy(qB).invert().multiply(q).multiply(qB)); b.updateWorldMatrix(false, true); }
-  function rot(b, axis, a) { model.getWorldQuaternion(qR); turnWorld(b, new THREE.Quaternion().setFromAxisAngle(vD.copy(axis).applyQuaternion(qR), a)); }
-  const dirOf = (b, c, out) => { b.getWorldPosition(vA); c.getWorldPosition(out); out.sub(vA).normalize().applyQuaternion(model.getWorldQuaternion(qR).invert()); return out; };
-  // kemiği, çocuğu verilen model yönünü gösterecek şekilde çevir (k: karışım)
-  function aim(b, c, x, y, z, k = 1) { dirOf(b, c, vB); vD.set(x, y, z).normalize(); if (k < 1) vD.lerpVectors(vB, vD, k).normalize(); const q = new THREE.Quaternion().setFromUnitVectors(vB, vD); model.getWorldQuaternion(qR); turnWorld(b, qR.clone().multiply(q).multiply(qR.clone().invert())); }
-  const st = { yaw: 0, yv: 0, roll: 0, rv: 0, pitch: 0, limp: 0, t: 0, d: 0, look: 0 };
-  const spring = (p, v, goal, dt, w = 13, z = 0.72) => { const h = Math.min(dt, 0.033); st[v] += ((goal - st[p]) * w * w - 2 * z * w * st[v]) * h; st[p] += st[v] * h; };
-  const thigh = { L: [bone.Upper_Leg_L, bone.Lower_Leg_L], R: [bone.Upper_Leg_R, bone.Lower_Leg_R] }, tv = new THREE.Vector3();
+  const motion = createMotion(root, model, clips, bone, core.SLOPE ?? 0.12);
   const hero = {
-    root, mixer, bone, st,
+    root, bone, st: motion.st, motion, update: motion.update,
     wear(o) { if (o.raw) { cloth.uTop.value.setRGB(0.52, 0.135, 0.04); cloth.uBot.value.setRGB(0.10, 0.12, 0.17); } else { cloth.uTop.value.set(o.top); cloth.uBot.value.set(o.bot); } cloth.uAcc.value.set(o.acc); cloth.uPat.value = o.pat; },
-    update(dt, mode, speed, pl) {
-      if (dt <= 0) return; st.t += dt;
-      all.forEach((b, n) => b.quaternion.copy(rest[n])); // işlenen katmanı geri al, klip temiz uygulansın
-      const dead = mode === 'dead'; st.limp += ((dead ? 1 : 0) - st.limp) * Math.min(1, dt * (dead ? 9 : 30));
-      if (!dead) st.limp = st.limp < 0.02 ? 0 : st.limp;
-      const effort = Math.min(1, (speed - 13) / 30);
-      act.run.timeScale = dead ? 0.05 : Math.max(0.8, 0.98 + effort * 0.32 - pl.vz * 0.018 + Math.abs(pl.vx) * 0.008);
-      mixer.update(dt); all.forEach((b, n) => rest[n].copy(b.quaternion));
-      // gidilen yöne dönme ve ağırlık aktarma: yaylı, hafif gecikmeli
-      spring('yaw', 'yv', dead ? 0 : -pl.vx * 0.034, dt); spring('roll', 'rv', dead ? 0 : -pl.vx * 0.012, dt, 10, 0.6); st.pitch += ((dead ? 0 : 0.1 + effort * 0.07 - pl.vz * 0.014) - st.pitch) * Math.min(1, dt * 8);
-      root.rotation.set(0, st.yaw, st.roll); root.updateWorldMatrix(true, true);
-      const f = (s) => dirOf(thigh[s][0], thigh[s][1], tv).z, lz = f('L'), rz = f('R'), d = lz - rz, run = 1 - st.limp; st.d = d;
-      const spread = Math.min(1, Math.abs(d) / 1.05);
-      root.position.y = (0.085 + effort * 0.03) * spread * spread * run; // iki ayak yerden kesilince uçuş evresi
-      if (run > 0.02) {
-        for (const s of ['L', 'R']) { const fw = s === 'L' ? lz : rz; rot(thigh[s][0], X, -Math.max(0, fw) * (0.22 + effort * 0.2) * run); if (fw > 0) rot(thigh[s][1], X, fw * 0.25 * run); }
-        rot(bone.Hips, Z, d * 0.035 * run);
-        rot(bone.Spine, X, st.pitch * 0.6 * run); rot(bone.Spine, Y, d * 0.09 * run); rot(bone.Spine_1, X, st.pitch * 0.4 * run); rot(bone.Chest, Y, (d * 0.13 - st.yaw * 0.35) * run); rot(bone.Chest, Z, -d * 0.03 * run);
-        st.look += (-pl.vx * 0.02 - st.look) * Math.min(1, dt * 10);
-        rot(bone.Neck, Y, (-d * 0.1 - st.yaw * 0.25) * run); rot(bone.Head, Y, (-d * 0.1 + st.look) * run); rot(bone.Head, X, -st.pitch * 0.75 * run);
-        for (const [s, sd] of [['L', 1], ['R', -1]]) { // kol, karşı bacakla birlikte öne gelir
-          const a = -sd * d * (0.62 + effort * 0.2) - 0.16, el = 1.42 + 0.32 * -sd * d + Math.sin(st.t * 1.7 + sd) * 0.04, k = 0.94 * run;
-          rot(bone['Clavicle_' + s], Y, -d * 0.08 * run);
-          aim(bone['Upper_Arm_' + s], bone['Lower_Arm_' + s], sd * (0.2 + 0.07 * Math.abs(a)), -Math.cos(a), Math.sin(a), k);
-          aim(bone['Lower_Arm_' + s], bone['Hand_' + s], sd * (0.05 - 0.3 * Math.max(0, a)), -Math.cos(a + el), Math.sin(a + el), k);
-        }
-      }
-      if (st.limp > 0.02) { // çarpma: havada savrulan, yere inince gevşeyen gövde
-        const air = Math.min(1, pl.y * 1.6 + Math.abs(pl.vy) * 0.08), w = st.limp, n = (o, q) => Math.sin(st.t * q + o) * air;
-        rot(bone.Spine, X, (0.25 * n(0, 7) - 0.12 * air) * w); rot(bone.Chest, Y, 0.35 * n(1, 6) * w); rot(bone.Head, X, (-0.25 * air + 0.2 * n(2, 9)) * w); rot(bone.Head, Y, 0.55 * (1 - air) * w);
-        for (const [s, sd] of [['L', 1], ['R', -1]]) {
-          aim(bone['Upper_Arm_' + s], bone['Lower_Arm_' + s], sd * (0.9 + 0.2 * n(sd, 8)), (sd > 0 ? 0.75 : 0.1) * (1 - air) + 0.5 * air + 0.6 * n(sd * 2, 10), 0.1 + 0.6 * n(sd * 3, 9), 0.9 * w);
-          aim(bone['Lower_Arm_' + s], bone['Hand_' + s], sd * (0.35 + 0.3 * air), (sd > 0 ? 0.9 : -0.5) + 0.5 * n(sd + 4, 11), 0.25 + 0.6 * n(sd + 2, 12), 0.9 * w);
-          aim(thigh[s][0], thigh[s][1], sd * (0.2 + 0.15 * air), -0.95, (sd > 0 ? 0.3 : -0.05) + 0.7 * n(sd * 1.7, 9), 0.9 * w);
-          aim(thigh[s][1], bone['Foot_' + s], sd * 0.1, -0.85, -(sd > 0 ? 0.55 : 0.12) - 0.5 * air - 0.3 * n(sd * 2.2, 10), 0.9 * w);
-        }
-      }
-    },
   };
 
   /* ---- Toz / duman ve enkaz ---- */
