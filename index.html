@@ -154,7 +154,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 @media(min-width:1150px){#quest{justify-content:flex-start;padding-left:4vw;background:linear-gradient(90deg,rgba(20,18,40,.6),transparent 60%)}#quest .panel{width:min(480px,36vw)}}
 @media(max-width:560px){.sh{grid-template-columns:1fr}.sh img{width:62%;margin:auto}}
 #err{display:none;font-family:Nunito,sans-serif;font-size:15px;color:#fff;max-width:420px;text-align:center}
-@media(max-width:600px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.topc{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
+@media(max-width:720px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.topc{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
 @media(prefers-reduced-motion:reduce){.btn.play,.newrec{animation:none}}
 </style>
 </head>
@@ -212,7 +212,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 
 <section class="screen dim" id="pause">
   <div class="panel">
-    <h2 class="go-title" style="color:#ffd23f">DURAKLATILDI</h2>
+    <h2 class="go-title" style="color:#ffd23f;font-size:clamp(34px,10.5vw,60px)">DURAKLATILDI</h2>
     <p class="go-lbl" style="margin:16px 0">Süre: <b id="pTime">0</b></p>
     <div class="row">
       <button class="btn" id="resumeBtn">DEVAM ET</button>
