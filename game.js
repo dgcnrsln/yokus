@@ -416,8 +416,12 @@ const Sfx = (() => {
   let soundOn = store.get('yokus_sound', '1') === '1';
   let musicOn = store.get('yokus_music', '1') === '1';
   let ambT = 3, birdT = 2, rainG = null, rainV = 0;
+  const num = (k, d) => { const v = parseFloat(store.get(k, d)); return Number.isFinite(v) ? clamp(v, 0, 100) : d; };
+  const vol = { all: num('yokus_v_all', 80), mus: num('yokus_v_mus', 70), sfx: num('yokus_v_sfx', 80), amb: num('yokus_v_amb', 70) };
+  const cur = (v, ref) => Math.pow(v / ref, 1.6); // kulağa doğrusal gelen eğri; ref = önceki sabit düzey
+  function wake() { if (ctx && ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); }
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) { wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = 0.85;
@@ -444,7 +448,7 @@ const Sfx = (() => {
     const o2g = ctx.createGain(); o2g.gain.value = 0.5;
     engO1.connect(engF); engO2.connect(o2g); o2g.connect(engF); engF.connect(engG); engG.connect(sfx);
     engO1.start(); engO2.start();
-    apply();
+    apply(); wake();
     musTimer = setInterval(schedule, 25);
     const rs = ctx.createBufferSource(); rs.buffer = noiseBuf; rs.loop = true; const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 2600; rf.Q.value = 0.35;
     rainG = ctx.createGain(); rainG.gain.value = rainV * 0.09; rs.connect(rf); rf.connect(rainG); rainG.connect(amb); rs.start();
@@ -452,9 +456,10 @@ const Sfx = (() => {
   function apply() {
     if (!ctx) return;
     const t = ctx.currentTime;
-    sfx.gain.setTargetAtTime(soundOn ? 1 : 0, t, 0.05);
-    amb.gain.setTargetAtTime(soundOn ? 0.55 : 0, t, 0.1);
-    mus.gain.setTargetAtTime(soundOn && musicOn ? 0.3 : 0, t, 0.1);
+    master.gain.setTargetAtTime(soundOn ? 0.85 * cur(vol.all, 80) : 0, t, 0.04);
+    sfx.gain.setTargetAtTime(cur(vol.sfx, 80), t, 0.04);
+    amb.gain.setTargetAtTime(0.55 * cur(vol.amb, 70), t, 0.04);
+    mus.gain.setTargetAtTime(musicOn ? 0.3 * cur(vol.mus, 70) : 0, t, 0.04);
   }
   function env(g, t, a, peak, dur) {
     g.gain.setValueAtTime(0.0001, t);
@@ -505,7 +510,10 @@ const Sfx = (() => {
     }
   }
   return {
-    init, apply,
+    init, apply, wake, vol,
+    get running() { return !!ctx && ctx.state === 'running'; },
+    suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
+    setVol(k, v) { vol[k] = v; store.set('yokus_v_' + k, v); if (k === 'mus' && v > 0 && !musicOn) { musicOn = true; store.set('yokus_music', '1'); } if (v > 0 && !soundOn) { soundOn = true; store.set('yokus_sound', '1'); } apply(); },
     get soundOn() { return soundOn; }, get musicOn() { return musicOn; },
     toggleSound() { soundOn = !soundOn; store.set('yokus_sound', soundOn ? '1' : '0'); apply(); },
     toggleMusic() { musicOn = !musicOn; store.set('yokus_music', musicOn ? '1' : '0'); apply(); },
@@ -556,6 +564,7 @@ const keys = new Set();
 const joy = { on: false, id: null, ox: 0, oy: 0, x: 0, y: 0 };
 const KEYMAP = { KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd' };
 window.addEventListener('keydown', (e) => {
+  if (audioOpen()) { if (e.code === 'Escape') { e.preventDefault(); closeAudio(); } return; }
   if (KEYMAP[e.code]) { keys.add(KEYMAP[e.code]); if (G_.state === 'playing') e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === 'KeyP' || e.code === 'Escape') {
@@ -622,9 +631,9 @@ function updatePlayer(dt) {
   const run = G_.state === 'over' ? 0 : 1;
   p.phase += dt * (9 + G_.S * 0.12) * run;
   p.body.position.y = 0;
-  p.body.rotation.set(-0.06 + p.vz * 0.012, 0, -p.vx * 0.016);
+  p.body.rotation.set(0, 0, 0);
   p.g.position.set(p.x, h(p.z) + 0.02, p.z);
-  p.g.rotation.set(0, -p.vx * 0.035, 0);
+  p.g.rotation.set(0, 0, 0);
 }
 
 /* ---------------- Kamera ---------------- */
@@ -668,14 +677,16 @@ const ui = {
   hTime: $('hTime'), hBest: $('hBest'), hLvl: $('hLvl'), hLvlBar: $('hLvlBar'), hint: $('hint'), toast: $('toast'),
 };
 function show(el, on) { el.classList.toggle('on', on); }
+const volInputs = [...document.querySelectorAll('[data-vol]')];
 function refreshMenu() {
   $('mBest').textContent = G_.best > 0 ? fmt(G_.best) : '—';
   $('mLast').textContent = G_.last >= 0 ? fmt(G_.last) : '—';
   $('mGames').textContent = String(G_.games);
   ui.hBest.textContent = fmt(G_.best);
   const s = Sfx.soundOn, m = Sfx.musicOn;
-  for (const id of ['sndBtn', 'sndBtn2']) { const b = $(id); b.textContent = 'Ses: ' + (s ? 'Açık' : 'Kapalı'); b.setAttribute('aria-pressed', String(s)); }
-  for (const id of ['musBtn', 'musBtn2']) { const b = $(id); b.textContent = 'Müzik: ' + (m ? 'Açık' : 'Kapalı'); b.setAttribute('aria-pressed', String(m)); }
+  $('sndBtn').textContent = 'Ses: ' + (s ? 'Açık' : 'Kapalı'); $('sndBtn').setAttribute('aria-pressed', String(s));
+  $('musBtn').textContent = 'Müzik: ' + (m ? 'Açık' : 'Kapalı'); $('musBtn').setAttribute('aria-pressed', String(m));
+  for (const r of volInputs) { r.value = Sfx.vol[r.dataset.vol]; r.style.setProperty('--v', r.value + '%'); r.parentElement.querySelector('output').textContent = '%' + Math.round(r.value); r.parentElement.classList.toggle('off', !s || (r.dataset.vol === 'mus' && !m)); }
 }
 function toast(big, small) {
   ui.toast.innerHTML = '';
@@ -695,12 +706,22 @@ btn('oMenuBtn', () => toMenu());
 btn('pMenuBtn', () => toMenu());
 btn('resumeBtn', () => resumeGame());
 btn('pauseBtn', () => { if (G_.state === 'playing') pauseGame(); });
-for (const id of ['sndBtn', 'sndBtn2']) btn(id, () => { Sfx.toggleSound(); refreshMenu(); });
-for (const id of ['musBtn', 'musBtn2']) btn(id, () => { Sfx.toggleMusic(); refreshMenu(); });
+btn('sndBtn', () => { Sfx.toggleSound(); refreshMenu(); });
+btn('musBtn', () => { Sfx.toggleMusic(); refreshMenu(); });
+const audioOpen = () => $('audio').classList.contains('on');
+let audioFrom = null;
+function closeAudio() { show($('audio'), false); audioFrom?.focus({ preventScroll: true }); audioFrom = null; }
+for (const id of ['audBtn', 'audBtn2']) $(id).addEventListener('click', () => { Sfx.init(); Sfx.click(); audioFrom = $(id); refreshMenu(); show($('audio'), true); volInputs[0].focus({ preventScroll: true }); });
+btn('audClose', closeAudio);
+$('audio').addEventListener('click', (e) => { if (e.target === $('audio')) closeAudio(); });
+for (const r of volInputs) {
+  r.addEventListener('input', () => { Sfx.init(); Sfx.setVol(r.dataset.vol, +r.value); refreshMenu(); });
+  r.addEventListener('change', () => { if (r.dataset.vol === 'sfx' || r.dataset.vol === 'all') Sfx.whoosh(1); });
+}
 $('howBox').addEventListener('toggle', () => Sfx.click());
 // ilk etkileşimde sesi başlat (tarayıcı kuralı)
-window.addEventListener('pointerdown', () => Sfx.init(), { once: true });
-window.addEventListener('keydown', () => Sfx.init(), { once: true });
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => { if (!Sfx.running) Sfx.init(); }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) Sfx.suspend(); else Sfx.wake(); });
 
 /* ---------------- Durum geçişleri ---------------- */
 function clearObstacles() {
@@ -869,7 +890,7 @@ function frame(now) {
 const heroMode = () => (player.dead ? 'dead' : 'run');
 function render(dt) {
   U.time.value += dt * (G_.state === 'paused' ? 0 : G_.timeScale);
-  if (G_.state !== 'paused') actors.hero.update(dt * G_.timeScale, heroMode(), G_.S);
+  if (G_.state !== 'paused') actors.hero.update(dt * G_.timeScale, heroMode(), G_.S, player);
   auto.tick(dt);
   core.render();
 }
@@ -904,5 +925,16 @@ updateCamera(1, 0);
 core.render(); warm.forEach(release);
 G_.spawnT = 0.2;
 for (let i = 0; i < 4; i++) step(0.5);
-$('loading').style.display = 'none';
+// Tarayıcılar, sayfaya dokunulmadan ses çalınmasına izin vermez. İzin varsa müzik hemen başlar;
+// yoksa ilk dokunuşu bu giriş ekranı alır, böylece menü müzikle birlikte açılır.
+Sfx.init();
+await new Promise((r) => setTimeout(r, 250));
 requestAnimationFrame((t) => { lastT = t; frame(t); });
+if (!Sfx.running && Sfx.soundOn) {
+  const L = $('loading'); L.classList.add('ready'); $('enterBtn').focus({ preventScroll: true });
+  await new Promise((done) => {
+    const go = (e) => { if (e.type === 'keydown') { if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Tab') return; e.preventDefault(); e.stopImmediatePropagation(); } Sfx.init(); L.removeEventListener('click', go); window.removeEventListener('keydown', go, true); done(); };
+    L.addEventListener('click', go); window.addEventListener('keydown', go, true);
+  });
+}
+$('loading').classList.remove('ready'); $('loading').style.display = 'none';

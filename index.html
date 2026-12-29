@@ -82,13 +82,30 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
 #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#1d1f2b;z-index:30;font-family:"Baloo 2",sans-serif;font-weight:800;font-size:28px;color:var(--y)}
 #loading .bar{width:220px;height:14px;border:3px solid #fff;border-radius:10px;overflow:hidden}
 #loading .bar i{display:block;height:100%;width:4%;background:var(--o);transition:width .3s}
+#enterBtn{display:none}
+#loading.ready{background:rgba(20,18,40,.55);cursor:pointer}
+#loading.ready .ld,#loading.ready .bar,#loading.ready #err{display:none!important}
+#loading.ready #enterBtn{display:block}
+#loading.ready~#menu{visibility:hidden}
+.aud-title{font-size:clamp(32px,8vw,48px);color:var(--y)}
+.vols{display:grid;gap:6px;margin:20px 0 16px;text-align:left}
+.vol{display:grid;grid-template-columns:132px 1fr 52px;align-items:center;gap:12px;font-weight:800;font-size:16px;min-height:44px}
+.vol.off{opacity:.5}
+.vol output{font-family:"JetBrains Mono",monospace;color:var(--y);text-align:right}
+.vol input{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer;touch-action:pan-y}
+.vol input::-webkit-slider-runnable-track{height:12px;border-radius:8px;border:2px solid var(--ink);background:linear-gradient(90deg,var(--o) var(--v,50%),#4a4d63 var(--v,50%))}
+.vol input::-moz-range-track{height:10px;border-radius:8px;border:2px solid var(--ink);background:linear-gradient(90deg,var(--o) var(--v,50%),#4a4d63 var(--v,50%))}
+.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:var(--y);border:3px solid var(--ink)}
+.vol input::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--y);border:3px solid var(--ink)}
+.vol input:focus-visible{outline:3px solid #fff;outline-offset:-4px;border-radius:12px}
+@media(max-width:420px){.vol{grid-template-columns:96px 1fr 46px;gap:8px;font-size:14px}}
 #err{display:none;font-family:Nunito,sans-serif;font-size:15px;color:#fff;max-width:420px;text-align:center}
 @media(max-width:600px){.hud-l,.hud-r{font-size:11px;padding:4px 8px}.hud-l b,.hud-r b{font-size:14px}.lvl-bar{width:64px}.timer{top:max(64px,calc(env(safe-area-inset-top) + 56px))}.hint{font-size:12px}.panel{padding:20px 14px 18px}}
 @media(prefers-reduced-motion:reduce){.btn.play,.newrec{animation:none}}
 </style>
 </head>
 <body>
-<div id="loading"><div>YOKUŞ yükleniyor…</div><div class="bar"><i></i></div><div id="err"></div></div>
+<div id="loading"><div class="ld">YOKUŞ yükleniyor…</div><button class="btn play" id="enterBtn">GİRİŞ</button><div class="bar"><i></i></div><div id="err"></div></div>
 <canvas id="game"></canvas>
 
 <div id="hud">
@@ -127,8 +144,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
       <ul><li><a href="https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6" target="_blank" rel="noopener">Kiri '10</a>, <a href="https://sketchfab.com/3d-models/055ff8a21b8d4d279debca089e2fafcd" target="_blank" rel="noopener">Ace '11</a>, <a href="https://sketchfab.com/3d-models/2866efdfa943484391ef8313768e074d" target="_blank" rel="noopener">Urban '10</a>, <a href="https://sketchfab.com/3d-models/22abe5284d4c4b55920b8462eb24a8c1" target="_blank" rel="noopener">Sigil '07</a>, <a href="https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f" target="_blank" rel="noopener">Shvan '92</a>, <a href="https://sketchfab.com/3d-models/3be03b6a43aa41898c9ca806b8787052" target="_blank" rel="noopener">LCT 3000 '07</a>, <a href="https://sketchfab.com/3d-models/663a0953c038434a918cb85725c88ffa" target="_blank" rel="noopener">LCT 3000 '95</a> — Daniel Zhabotinsky</li><li><a href="https://sketchfab.com/3d-models/8cdac192abd044988c314eeb6377a3a0" target="_blank" rel="noopener">Traffic cone (Game ready)</a> — PT34</li><li><a href="https://sketchfab.com/3d-models/9044ac8d545747e3959278fbe36fce8b" target="_blank" rel="noopener">Garbage Bin</a> — Daniil Kulinich</li><li><a href="https://sketchfab.com/3d-models/ec7c1d301bbc43dca5fe5f0650148d13" target="_blank" rel="noopener">Poplar Tree</a> — T_i_a_D</li><li><a href="https://sketchfab.com/3d-models/b6f6740f883b4749abac47af0045a9dd" target="_blank" rel="noopener">Business Man</a> — manoeldarochadeoliveira</li><li>Bu modeller <a href="https://creativecommons.org/licenses/by/4.0/deed.tr" target="_blank" rel="noopener">CC BY 4.0</a> lisanslıdır ve oyun için değiştirilmiştir.</li><li>Diğer modeller, dokular ve gökyüzü: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</li></ul>
     </details>
     <div class="row">
-      <button class="btn small" id="sndBtn" aria-pressed="true">🔊 Ses: Açık</button>
-      <button class="btn small" id="musBtn" aria-pressed="true">🎵 Müzik: Açık</button>
+      <button class="btn small" id="audBtn">Ses ayarları</button>
       <button class="btn small" id="gfxBtn">Grafik: Otomatik</button>
       <button class="btn small" id="wxBtn">Hava: Değişken</button>
     </div>
@@ -144,8 +160,7 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
       <button class="btn sec" id="pMenuBtn">Ana Menü</button>
     </div>
     <div class="row" style="margin-top:14px">
-      <button class="btn small" id="sndBtn2" aria-pressed="true">🔊 Ses</button>
-      <button class="btn small" id="musBtn2" aria-pressed="true">🎵 Müzik</button>
+      <button class="btn small" id="audBtn2">Ses ayarları</button>
       <button class="btn small" id="gfxBtn2">Grafik: Otomatik</button>
     </div>
   </div>
@@ -166,6 +181,22 @@ kbd{display:inline-block;background:#fff;color:var(--ink);border-radius:5px;padd
       <button class="btn" id="againBtn">TEKRAR OYNA</button>
       <button class="btn sec" id="oMenuBtn">Ana Menü</button>
     </div>
+  </div>
+</section>
+<section class="screen dim" id="audio" role="dialog" aria-modal="true" aria-labelledby="audTitle" style="z-index:15">
+  <div class="panel">
+    <h2 class="go-title aud-title" id="audTitle">SES AYARLARI</h2>
+    <div class="vols">
+      <label class="vol"><span>Genel ses</span><input type="range" min="0" max="100" step="1" data-vol="all"><output></output></label>
+      <label class="vol"><span>Müzik</span><input type="range" min="0" max="100" step="1" data-vol="mus"><output></output></label>
+      <label class="vol"><span>Efektler</span><input type="range" min="0" max="100" step="1" data-vol="sfx"><output></output></label>
+      <label class="vol"><span>Şehir ve yağmur</span><input type="range" min="0" max="100" step="1" data-vol="amb"><output></output></label>
+    </div>
+    <div class="row">
+      <button class="btn small" id="sndBtn" aria-pressed="true">Ses: Açık</button>
+      <button class="btn small" id="musBtn" aria-pressed="true">Müzik: Açık</button>
+    </div>
+    <div class="row" style="margin-top:16px"><button class="btn sec" id="audClose">Tamam</button></div>
   </div>
 </section>
 <canvas id="confetti"></canvas>

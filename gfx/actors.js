@@ -63,7 +63,8 @@ export function createActors({ cars, props, man, core, lite }) {
       recolor: (h) => { paint.color.setHex(h); const metal = h !== 0xf1f0ea && Math.random() < 0.6; paint.metalness = metal ? 0.55 : 0.05; paint.roughness = metal ? 0.38 : 0.5; skin?.color.setHex(h); },
       tick: (o, dt) => {
         const t = U.time.value * 9 + ph, big = name.startsWith('lct'), far = o.z < LODZ; if (lod) { lod.visible = far; hi.visible = !far; spin.forEach((s) => { s.visible = !far; }); }
-        for (const s of spin) s.rotation.x += (o.v * dt) / R;
+        // jant kolları kare hızıyla çakışıp titremesin diye görünen dönüş sınırlanır; hızlanınca bulanık jant diski belirir
+        const om = o.v / R, vis = Math.min(om, 13 + om * 0.05); for (const s of spin) s.rotation.x = (s.rotation.x + vis * dt) % (Math.PI * 2);
         roll += ((o.weave ? -g.rotation.y * 0.16 : 0) - roll) * Math.min(1, dt * 6);
         body.position.y = Math.sin(t) * 0.009 + Math.sin(t * 2.31) * 0.006; body.rotation.x = Math.sin(t * 0.83) * 0.004; body.rotation.z = roll + Math.sin(t * 0.61) * (big ? 0.007 : 0.004);
       },
@@ -90,12 +91,64 @@ export function createActors({ cars, props, man, core, lite }) {
   const root = new THREE.Group(), model = man.scene; root.add(model);
   model.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (!o.material.userData.w) { o.material.userData.w = 1; o.material.roughness = 0.78; wetify(o.material, 0.4); dress(o.material); } } });
   const mixer = new THREE.AnimationMixer(model), act = {}; for (const c of man.animations) act[/run/.test(c.name) ? 'run' : 'idle'] = mixer.clipAction(c);
-  act.run.play(); mixer.update(0.1); model.updateMatrixWorld(true);
+  act.run.play(); mixer.update(0.1); model.updateMatrixWorld(true); act.idle?.stop();
   { const b = new THREE.Box3(), v = new THREE.Vector3(); model.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i += 3) { o.getVertexPosition(i, v); b.expandByPoint(v.applyMatrix4(o.matrixWorld)); } } }); const s = 1.82 / (b.max.y - b.min.y); model.scale.multiplyScalar(s); model.position.y -= b.min.y * s; root.userData.size = b.getSize(new THREE.Vector3()).toArray(); }
-  model.rotation.y = Math.PI; let cur = 'run';
+  model.rotation.y = Math.PI;
+  /* Bacaklar animasyon klibinden gelir; kollar, gövde, baş, sıçrama ve yön değiştirme eğilmesi
+     her karede kemiklere işlenir. Modelin kendi ekseninde ön = +z, sol = +x. */
+  const bone = {}; model.traverse((o) => { if (o.isBone) bone[o.name.replace(/_0*\d+$/, '').replace(/\s/g, '_')] = o; });
+  const all = Object.values(bone), rest = all.map((b) => b.quaternion.clone());
+  const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qR = new THREE.Quaternion(), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vD = new THREE.Vector3();
+  const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+  // kemiği model eksenlerinde q kadar döndür
+  function turnWorld(b, q) { b.parent.getWorldQuaternion(qB); b.quaternion.premultiply(qA.copy(qB).invert().multiply(q).multiply(qB)); b.updateWorldMatrix(false, true); }
+  function rot(b, axis, a) { model.getWorldQuaternion(qR); turnWorld(b, new THREE.Quaternion().setFromAxisAngle(vD.copy(axis).applyQuaternion(qR), a)); }
+  const dirOf = (b, c, out) => { b.getWorldPosition(vA); c.getWorldPosition(out); out.sub(vA).normalize().applyQuaternion(model.getWorldQuaternion(qR).invert()); return out; };
+  // kemiği, çocuğu verilen model yönünü gösterecek şekilde çevir (k: karışım)
+  function aim(b, c, x, y, z, k = 1) { dirOf(b, c, vB); vD.set(x, y, z).normalize(); if (k < 1) vD.lerpVectors(vB, vD, k).normalize(); const q = new THREE.Quaternion().setFromUnitVectors(vB, vD); model.getWorldQuaternion(qR); turnWorld(b, qR.clone().multiply(q).multiply(qR.clone().invert())); }
+  const st = { yaw: 0, yv: 0, roll: 0, rv: 0, pitch: 0, limp: 0, t: 0, d: 0, look: 0 };
+  const spring = (p, v, goal, dt, w = 13, z = 0.72) => { const h = Math.min(dt, 0.033); st[v] += ((goal - st[p]) * w * w - 2 * z * w * st[v]) * h; st[p] += st[v] * h; };
+  const thigh = { L: [bone.Upper_Leg_L, bone.Lower_Leg_L], R: [bone.Upper_Leg_R, bone.Lower_Leg_R] }, tv = new THREE.Vector3();
   const hero = {
-    root, mixer,
-    update(dt, mode, speed) { const w = mode === 'idle' ? 'idle' : 'run'; if (w !== cur) { act[w].reset().play(); act[cur].crossFadeTo(act[w], 0.25, false); cur = w; } act.run.timeScale = mode === 'dead' ? 0.35 : 0.95 + speed * 0.012; mixer.update(dt); },
+    root, mixer, bone, st,
+    update(dt, mode, speed, pl) {
+      if (dt <= 0) return; st.t += dt;
+      all.forEach((b, n) => b.quaternion.copy(rest[n])); // işlenen katmanı geri al, klip temiz uygulansın
+      const dead = mode === 'dead'; st.limp += ((dead ? 1 : 0) - st.limp) * Math.min(1, dt * (dead ? 9 : 30));
+      if (!dead) st.limp = st.limp < 0.02 ? 0 : st.limp;
+      const effort = Math.min(1, (speed - 13) / 30);
+      act.run.timeScale = dead ? 0.05 : Math.max(0.8, 0.98 + effort * 0.32 - pl.vz * 0.018 + Math.abs(pl.vx) * 0.008);
+      mixer.update(dt); all.forEach((b, n) => rest[n].copy(b.quaternion));
+      // gidilen yöne dönme ve ağırlık aktarma: yaylı, hafif gecikmeli
+      spring('yaw', 'yv', dead ? 0 : -pl.vx * 0.034, dt); spring('roll', 'rv', dead ? 0 : -pl.vx * 0.012, dt, 10, 0.6); st.pitch += ((dead ? 0 : 0.1 + effort * 0.07 - pl.vz * 0.014) - st.pitch) * Math.min(1, dt * 8);
+      root.rotation.set(0, st.yaw, st.roll); root.updateWorldMatrix(true, true);
+      const f = (s) => dirOf(thigh[s][0], thigh[s][1], tv).z, lz = f('L'), rz = f('R'), d = lz - rz, run = 1 - st.limp; st.d = d;
+      const spread = Math.min(1, Math.abs(d) / 1.05);
+      root.position.y = (0.085 + effort * 0.03) * spread * spread * run; // iki ayak yerden kesilince uçuş evresi
+      if (run > 0.02) {
+        for (const s of ['L', 'R']) { const fw = s === 'L' ? lz : rz; rot(thigh[s][0], X, -Math.max(0, fw) * (0.22 + effort * 0.2) * run); if (fw > 0) rot(thigh[s][1], X, fw * 0.25 * run); }
+        rot(bone.Hips, Z, d * 0.035 * run);
+        rot(bone.Spine, X, st.pitch * 0.6 * run); rot(bone.Spine, Y, d * 0.09 * run); rot(bone.Spine_1, X, st.pitch * 0.4 * run); rot(bone.Chest, Y, (d * 0.13 - st.yaw * 0.35) * run); rot(bone.Chest, Z, -d * 0.03 * run);
+        st.look += (-pl.vx * 0.02 - st.look) * Math.min(1, dt * 10);
+        rot(bone.Neck, Y, (-d * 0.1 - st.yaw * 0.25) * run); rot(bone.Head, Y, (-d * 0.1 + st.look) * run); rot(bone.Head, X, -st.pitch * 0.75 * run);
+        for (const [s, sd] of [['L', 1], ['R', -1]]) { // kol, karşı bacakla birlikte öne gelir
+          const a = -sd * d * (0.62 + effort * 0.2) - 0.16, el = 1.42 + 0.32 * -sd * d + Math.sin(st.t * 1.7 + sd) * 0.04, k = 0.94 * run;
+          rot(bone['Clavicle_' + s], Y, -d * 0.08 * run);
+          aim(bone['Upper_Arm_' + s], bone['Lower_Arm_' + s], sd * (0.2 + 0.07 * Math.abs(a)), -Math.cos(a), Math.sin(a), k);
+          aim(bone['Lower_Arm_' + s], bone['Hand_' + s], sd * (0.05 - 0.3 * Math.max(0, a)), -Math.cos(a + el), Math.sin(a + el), k);
+        }
+      }
+      if (st.limp > 0.02) { // çarpma: havada savrulan, yere inince gevşeyen gövde
+        const air = Math.min(1, pl.y * 1.6 + Math.abs(pl.vy) * 0.08), w = st.limp, n = (o, q) => Math.sin(st.t * q + o) * air;
+        rot(bone.Spine, X, (0.25 * n(0, 7) - 0.12 * air) * w); rot(bone.Chest, Y, 0.35 * n(1, 6) * w); rot(bone.Head, X, (-0.25 * air + 0.2 * n(2, 9)) * w); rot(bone.Head, Y, 0.55 * (1 - air) * w);
+        for (const [s, sd] of [['L', 1], ['R', -1]]) {
+          aim(bone['Upper_Arm_' + s], bone['Lower_Arm_' + s], sd * (0.9 + 0.2 * n(sd, 8)), (sd > 0 ? 0.75 : 0.1) * (1 - air) + 0.5 * air + 0.6 * n(sd * 2, 10), 0.1 + 0.6 * n(sd * 3, 9), 0.9 * w);
+          aim(bone['Lower_Arm_' + s], bone['Hand_' + s], sd * (0.35 + 0.3 * air), (sd > 0 ? 0.9 : -0.5) + 0.5 * n(sd + 4, 11), 0.25 + 0.6 * n(sd + 2, 12), 0.9 * w);
+          aim(thigh[s][0], thigh[s][1], sd * (0.2 + 0.15 * air), -0.95, (sd > 0 ? 0.3 : -0.05) + 0.7 * n(sd * 1.7, 9), 0.9 * w);
+          aim(thigh[s][1], bone['Foot_' + s], sd * 0.1, -0.85, -(sd > 0 ? 0.55 : 0.12) - 0.5 * air - 0.3 * n(sd * 2.2, 10), 0.9 * w);
+        }
+      }
+    },
   };
 
   /* ---- Toz / duman ve enkaz ---- */
