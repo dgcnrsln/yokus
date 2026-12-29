@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCore, createAutoQuality, TIERS, U } from './gfx/core.js';
 import { createCity, loadCityTextures } from './gfx/city.js';
+import { SIGN_FONTS } from './gfx/signs.js';
 import { createActors } from './gfx/actors.js';
 
 /* =========================================================================
@@ -33,8 +34,8 @@ function weighted(obj) {
 // Tabela dokuları çizilmeden önce Türkçe karakterli fontun yüklenmesini bekle
 try {
   await Promise.race([
-    Promise.all(['800 72px "Baloo 2"', '700 20px "Baloo 2"'].map((f) => document.fonts.load(f, 'İŞĞÇÖÜ'))),
-    new Promise((r) => setTimeout(r, 3000)),
+    Promise.all(['800 72px "Baloo 2"', '700 20px "Baloo 2"', ...SIGN_FONTS].map((f) => document.fonts.load(f, 'İŞĞÇÖÜ'))),
+    new Promise((r) => setTimeout(r, 4500)),
   ]);
 } catch (e) { /* font yüklenemezse yedek font kullanılır */ }
 

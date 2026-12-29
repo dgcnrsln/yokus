@@ -2,6 +2,7 @@
 // malzemeye göre birleştirilmiş geometridir; yokuş boyunca kayar ve arkada kalınca öne taşınır.
 import * as THREE from 'three';
 import { U } from './core.js';
+import { SHOPS, signTextures, uvOf, N_OFFICE, N_VINYL, N_TRAFFIC } from './signs.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const randi = (a, b) => Math.floor(rand(a, b + 1));
@@ -10,39 +11,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const C = (hex) => new THREE.Color(hex);
 
 export const CHUNK = 48, NCH = 7;
-const SHOPS = ['FIRIN', 'KAFE', 'ECZANE', 'BAKKAL', 'BERBER', 'KİTAPÇI', 'ÇİÇEKÇİ', 'MARKET', 'DÖNER', 'SİMİT', 'LOKANTA', 'TERZİ', 'ÇAY EVİ', 'KUAFÖR', 'OPTİK', 'BÜFE', 'PASTANE', 'MANAV'];
-const SUBS = ['1987’den beri', 'taze ve günlük', 'mahallenizin', 'kalite ve güven', 'her gün açık', 'aile işletmesi'];
 
 /* ---------------- Dokular ---------------- */
 function canvas(w, h, draw, srgb = true, aniso = 8) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; return t;
 }
-const SGW = 680, SGH = 106, BW = 227, BH = 160;
-function signAtlas(aniso) {
-  const styles = [['#14181c', '#f6f1e4'], ['#7b1f1f', '#fbf3e2'], ['#efece4', '#8d1d1d'], ['#1c3a34', '#f0e6c8'], ['#1f2f4a', '#ffffff'], ['#e9e4d8', '#1e2a33'], ['#3a2a20', '#e8c98a'], ['#b5862a', '#1b1712'], ['#23262b', '#f0c35a']];
-  return canvas(2048, 1024, (x) => {
-    x.fillStyle = '#777'; x.fillRect(0, 0, 2048, 1024); x.textAlign = 'center'; x.textBaseline = 'middle';
-    const grime = (X, Y, w, h) => {
-      const g = x.createLinearGradient(0, Y, 0, Y + h); g.addColorStop(0, 'rgba(0,0,0,.30)'); g.addColorStop(0.2, 'rgba(255,255,255,.05)'); g.addColorStop(1, 'rgba(0,0,0,.22)'); x.fillStyle = g; x.fillRect(X, Y, w, h);
-      for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(20,16,10,${rand(0.02, 0.09)})`; x.fillRect(X + Math.random() * w, Y, rand(1, 4), rand(0.2, 1) * h); }
-    };
-    SHOPS.forEach((n, i) => {
-      const [bg, fg] = styles[i % styles.length], X = (i % 3) * SGW, Y = Math.floor(i / 3) * SGH;
-      x.save(); x.beginPath(); x.rect(X, Y, SGW, SGH); x.clip(); x.fillStyle = bg; x.fillRect(X, Y, SGW, SGH);
-      x.strokeStyle = fg; x.globalAlpha = 0.35; x.lineWidth = 2; x.strokeRect(X + 9, Y + 9, SGW - 18, SGH - 18); x.globalAlpha = 1;
-      const sub = i % 2 === 0; x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 5; x.shadowOffsetY = 3; x.fillStyle = fg;
-      x.font = i % 3 ? '700 60px "Baloo 2",Arial,sans-serif' : '900 54px Georgia,"Times New Roman",serif';
-      x.fillText(n, X + SGW / 2 - (sub ? 90 : 0), Y + SGH / 2 + 4, 420);
-      if (sub) { x.font = 'italic 600 24px Georgia,serif'; x.globalAlpha = 0.85; x.fillText(SUBS[i % SUBS.length], X + SGW / 2 + 190, Y + SGH / 2 + 6, 210); }
-      x.restore(); grime(X, Y, SGW, SGH);
-      const bX = (i % 9) * BW, bY = 640 + Math.floor(i / 9) * BH; x.save(); x.beginPath(); x.rect(bX, bY, BW, BH); x.clip();
-      x.fillStyle = fg; x.fillRect(bX, bY, BW, BH); x.fillStyle = bg; x.fillRect(bX + 7, bY + 7, BW - 14, BH - 14); x.fillStyle = fg; x.font = '700 46px "Baloo 2",Arial,sans-serif'; x.fillText(n, bX + BW / 2, bY + BH / 2 + 4, BW - 40); x.restore(); grime(bX, bY, BW, BH);
-    });
-  }, true, aniso);
-}
-const signUV = (i) => [(i % 3) * SGW / 2048, 1 - (Math.floor(i / 3) * SGH + SGH) / 1024, ((i % 3) * SGW + SGW) / 2048, 1 - Math.floor(i / 3) * SGH / 1024];
-const bladeUV = (i) => [(i % 9) * BW / 2048, 1 - (640 + Math.floor(i / 9) * BH + BH) / 1024, ((i % 9) * BW + BW) / 2048, 1 - (640 + Math.floor(i / 9) * BH) / 1024];
 
 // Camların arkasındaki iç mekânlar: üst yarı 4 dükkân, alt yarı 16 daire penceresi
 function interiorAtlas() {
@@ -164,7 +138,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     const m = new THREE.MeshStandardMaterial({ map: map('c'), normalMap: map('n'), roughnessMap: r, aoMap: r, roughness: 1, metalness: 0, vertexColors: true, ...o }); return wetify(m, wet);
   };
   const flat = (o, wet = 0.4) => wetify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, ...o }), wet);
-  const inter = interiorAtlas(), signs = signAtlas(aniso);
+  const inter = interiorAtlas(), signs = signTextures(aniso, lite);
   const fm = (n) => facade.getObjectByName(n), mods = {};
   facade.updateMatrixWorld(true);
   for (const n of ['win_s1', 'win_s2', 'win_l2', 'win_d2', 'win_s3', 'door_l', 'crown', 'cornice', 'dado', 'base', 'pier']) { const L = []; fm(n)?.traverse((o) => { if (o.isMesh) L.push([o, /glass/.test(o.material.name) ? 'mglass' : /objects/.test(o.material.name) ? 'mobj' : /trim_01/.test(o.material.name) ? 'mtrim1' : 'mtrim2']); }); mods[n] = L; }
@@ -178,7 +152,8 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     plaster: pbr('plaster', 3.2), brick: pbr('brick', 2.6), brickd: pbr('brickd', 1.9), stone: pbr('stone', 2.4), concrete: pbr('concrete', 3.4, {}, 0.7), shutter: pbr('shutter', 1.6, { roughness: 0.7, metalness: 0.25 }),
     pave: pbr('pave', 2.0, {}, 0.95), kerb: pbr('concrete', 2.2, {}, 0.95),
     glass: flat({ map: inter, emissiveMap: inter, emissive: C(0xffffff), emissiveIntensity: 0.4, roughness: 0.045, metalness: 0.0, envMapIntensity: 1.5 }, 0),
-    metal: flat({ roughness: 0.42, metalness: 0.35 }), cloth: flat({ roughness: 0.93, side: THREE.DoubleSide }), sign: flat({ map: signs, emissiveMap: signs, emissive: C(0xffffff), emissiveIntensity: 0.16, roughness: 0.38 }),
+    metal: flat({ roughness: 0.42, metalness: 0.35 }), cloth: flat({ roughness: 0.93, side: THREE.DoubleSide }), sign: flat({ map: signs.solid, emissiveMap: signs.solid, emissive: C(0xffffff), emissiveIntensity: 0.07, roughness: 0.5 }),
+    signlit: flat({ map: signs.solid, emissiveMap: signs.solid, emissive: C(0xffffff), emissiveIntensity: 0.42, roughness: 0.3 }), signcut: flat({ map: signs.cut, emissiveMap: signs.cut, emissive: C(0xffffff), emissiveIntensity: 0.22, roughness: 0.35, alphaTest: 0.42, side: THREE.DoubleSide }),
     railglass: flat({ color: 0x9fb4b8, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.1, depthWrite: false }, 0),
     mobj: reuse('mobj'), mglass: flat({ map: inter, emissiveMap: inter, emissive: C(0xffffff), emissiveIntensity: 0.3, roughness: 0.05, envMapIntensity: 1.5 }, 0), mtrim1: reuse('mtrim1'), mtrim2: reuse('mtrim2'), ac: Object.assign(wetify(acTex.clone()), { vertexColors: true }),
   };
@@ -235,7 +210,32 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
   }
 
   const PLASTER = [0xe8dcc2, 0xd9c3a0, 0xcf9f7a, 0xd8d4cc, 0xb9c0b2, 0xc9a99a, 0xaebbc4, 0xe6d3a6, 0xc4826a, 0xefe8da];
-  let shopBag = []; const nextShop = () => { if (!shopBag.length) shopBag = SHOPS.map((_, i) => i).sort(() => Math.random() - 0.5); return shopBag.pop(); };
+  const doorNo = [0, 0]; let shopBag = []; const nextShop = () => { if (!shopBag.length) shopBag = SHOPS.map((_, i) => i).sort(() => Math.random() - 0.5); return shopBag.pop(); };
+
+  const face = (B, k, x0, x1, y0, y1, w, q, col = WHITE) => B.quad(k, [x0, y0, w], [x1, y0, w], [x1, y1, w], [x0, y1, w], [q[0], q[1], q[2], q[1], q[2], q[3], q[0], q[3]], col);
+  const ALU = C(0xb9bcbd);
+  function shopSign(B, D, s, u0, u1, y, top, GH) {
+    const si = nextShop(), S_ = SHOPS[si], uc = (u0 + u1) / 2, sh = Math.min((u1 - u0 - 0.24) / 6.4, 0.74), sw = sh * 6.4, x0 = uc - sw / 2, x1 = uc + sw / 2, sy = top + 0.07, y1 = sy + sh;
+    const lit = S_.t === 'box', P = lit ? 0.2 : S_.t === 'ch' ? 0.1 : 0.06, fr = lit ? ALU : S_.t === 'wood' ? C(0x2a1a10) : DARKM, m = 0.035;
+    // gövde + öne taşan profil çerçeve
+    B.box('metal', x0 - m, x1 + m, sy - m, y1 + m, 0, P, fr, 'LRTD');
+    B.box('metal', x0 - m, x1 + m, y1, y1 + m, P - 0.02, P + 0.02, fr, 'FTD'); B.box('metal', x0 - m, x1 + m, sy - m, sy, P - 0.02, P + 0.02, fr, 'FTD'); B.box('metal', x0 - m, x0, sy, y1, P - 0.02, P + 0.02, fr, 'FR'); B.box('metal', x1, x1 + m, sy, y1, P - 0.02, P + 0.02, fr, 'FL');
+    face(B, lit ? 'signlit' : 'sign', x0, x1, sy, y1, P, uvOf('fascia', si));
+    if (S_.li != null) { // kutu harfler: üst üste kesilmiş katmanlar gerçek kalınlık verir
+      const q = uvOf('letter', S_.li), side = C(S_.fg).multiplyScalar(0.42);
+      for (let k = 1; k <= 4; k++) face(D, 'signcut', x0, x1, sy, y1, P + k * 0.014, q, side);
+      face(B, 'signcut', x0, x1, sy, y1, P + 0.07, q);
+    } else if (!lit) for (const q of [-0.32, 0, 0.32]) { const x = uc + q * sw; // kuğu boynu lambalar
+      D.tube('metal', [x, y1 + 0.03, 0.03], [x, y1 + 0.17, 0.16], 0.012, DARKM, 5); D.tube('metal', [x, y1 + 0.17, 0.16], [x, y1 + 0.15, 0.4], 0.012, DARKM, 5); D.tube('metal', [x, y1 + 0.16, 0.4], [x, y1 + 0.06, 0.43], 0.055, DARKM, 7); }
+    // bayrak tabela: yalnızca tabelanın üstünde boş duvar kaldıysa
+    const H2 = 0.64, by = y1 + 0.24; if (by + H2 > GH - 0.17 || Math.random() > (S_.ic === 'E' ? 1 : 0.8)) return;
+    const bx = s > 0 ? u1 - 0.12 : u0 + 0.12, q = uvOf('blade', si), wA = 0.2, wB = wA + H2;
+    const bl = (G, x, f, col) => { const a = f > 0 ? wB : wA, b = f > 0 ? wA : wB; G.quad('signcut', [x, by, a], [x, by, b], [x, by + H2, b], [x, by + H2, a], [q[0], q[1], q[2], q[1], q[2], q[3], q[0], q[3]], col, [f, 0, 0]); };
+    for (const f of [1, -1]) bl(B, bx + f * 0.05, f, WHITE);
+    const rim = S_.t === 'box' || S_.ic === 'E' ? ALU : DARKM, e = H2 * 0.034; if (S_.r) B.tube('metal', [bx - 0.047, by + H2 / 2, wA + H2 / 2], [bx + 0.047, by + H2 / 2, wA + H2 / 2], H2 * 0.468, rim, 20); else B.box('metal', bx - 0.047, bx + 0.047, by + e, by + H2 - e, wA + e, wB - e, rim, 'FBTD');
+    for (const t of S_.r ? [0.5] : [0.25, 0.75]) D.tube('metal', [bx, by + H2 * t, 0], [bx, by + H2 * t, wA + 0.03], 0.016, DARKM, 5);
+    D.box('metal', bx - 0.05, bx + 0.05, by + H2 * 0.2, by + H2 * 0.8, 0, 0.015, DARKM, 'FLRT');
+  }
 
   // Zemin kat: yokuşu izleyen, her biri kendi kotunda dükkânlar
   function groundFloor(B, D, w, GH, s, style, wk, wc, o) {
@@ -248,7 +248,7 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
       if (Math.random() < 0.16) { reveal(B, pk, a, b, low, top, 0.18, pc); B.wall('shutter', a, b, low, top, -0.16, tint(pick([0xffffff, 0x9fb0b8, 0xa9b89c, 0xc8a58a])), o); }
       else {
         reveal(B, pk, a, b, low, top, d, pc); const dw = 1.0, right = Math.random() < 0.5, da = right ? b - dw - 0.06 : a + 0.06, db = da + dw, ga = right ? a : db + 0.1, gb = right ? da - 0.1 : b;
-        B.wall('metal', a, b, top - 0.32, top, -d + 0.06, fc); // üst kasa
+        B.wall('metal', a, b, top - 0.32, top, -d + 0.06, fc); B.wall('metal', a, b, low, top, -d - 0.04, fc); // üst kasa, arka dolgu
         B.box('stone', ga, gb, low, y + 0.42, -d, -d + 0.14, tint(0x8c8882), 'FT');
         const c = shopCell(), W = (b - a); const cc = (p, q) => [c[0] + c[2][0] * (p - a) / W, c[1], [c[2][0] * (q - p) / W, c[2][1]]];
         glassQuad(B, 'glass', ga, gb, y + 0.42, top - 0.32, -d + 0.03, cc(ga, gb)); frame(B, ga, gb, y + 0.42, top - 0.32, -d + 0.04, fc, { t: 0.06, mull: gb - ga > 2.4 ? 1 : 0, trans: 0.8 });
@@ -259,13 +259,12 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
           for (let q = 0; q < m; q++) { const x0 = a + (b - a) * q / m, x1 = a + (b - a) * (q + 1) / m, col = C(ac[q % 2]); B.quad('cloth', [x0, t0 - dr, P], [x1, t0 - dr, P], [x1, t0, 0.02], [x0, t0, 0.02], [0, 0, 1, 0, 1, 1, 0, 1], col); B.quad('cloth', [x0, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr - 0.2, P + 0.01], [x1, t0 - dr, P], [x0, t0 - dr, P], [0, 0, 1, 0, 1, 1, 0, 1], col); }
           for (const x of [a + 0.03, b - 0.03]) B.tube('metal', [x, t0 - dr - 0.02, 0.02], [x, t0 - dr, P], 0.014, DARKM, 4);
         }
-        const si = nextShop(), sy = top + 0.1, sw = Math.min(uw - 0.5, 4.3), sh = sw * SGH / SGW, [x0, y0, x1, y1] = signUV(si);
-        B.box('metal', uc - sw / 2 - 0.03, uc + sw / 2 + 0.03, sy - 0.03, sy + sh + 0.03, 0, 0.13, DARKM, 'FLRTD'); B.quad('sign', [uc - sw / 2, sy, 0.135], [uc + sw / 2, sy, 0.135], [uc + sw / 2, sy + sh, 0.135], [uc - sw / 2, sy + sh, 0.135], [x0, y0, x1, y0, x1, y1, x0, y1], WHITE);
-        for (const q of [-0.3, 0.3]) { D.tube('metal', [uc + q * sw, sy + sh + 0.02, 0.05], [uc + q * sw, sy + sh + 0.2, 0.42], 0.012, DARKM, 4); D.box('metal', uc + q * sw - 0.07, uc + q * sw + 0.07, sy + sh + 0.14, sy + sh + 0.2, 0.36, 0.5, DARKM, 'FLRTD'); }
-        const by = sy + sh + 0.3; if (by + 0.62 < GH - 0.16 && Math.random() < 0.8) { const bx = s > 0 ? u1 - 0.12 : u0 + 0.12, q = bladeUV(si), wA = 0.16, wB = 1.0, H2 = 0.6; // bayrak tabela
-          for (const f of [1, -1]) { const x = bx + f * 0.045; const pA = f > 0 ? wB : wA, pB = f > 0 ? wA : wB; B.quad('sign', [x, by, pA], [x, by, pB], [x, by + H2, pB], [x, by + H2, pA], [q[0], q[1], q[2], q[1], q[2], q[3], q[0], q[3]], WHITE, [f, 0, 0]); }
-          B.box('metal', bx - 0.04, bx + 0.04, by - 0.02, by + H2 + 0.02, wA - 0.02, wB + 0.02, DARKM, 'FTD'); B.box('metal', bx - 0.02, bx + 0.02, by + H2 * 0.7, by + H2 * 0.8, 0, wA, DARKM, 'LRTD'); }
+        if (Math.random() < 0.62) { // cama yapıştırılmış yazı
+          const vw = Math.min(gb - ga - 0.3, 1.15); if (vw > 0.6) { const vi = randi(0, N_VINYL - 1), vx = (ga + gb) / 2 + (gb - ga > 2.4 ? (Math.random() < 0.5 ? -1 : 1) * (gb - ga) / 4 : 0), cw = Math.min(vw, (gb - ga > 2.4 ? (gb - ga) / 2 : gb - ga) - 0.16); face(D, 'signcut', vx - cw / 2, vx + cw / 2, y + 1.15, y + 1.15 + cw / 2, -d + 0.055, uvOf('vinyl', vi)); }
+        }
+        shopSign(B, D, s, u0, u1, y, top, GH);
       }
+      { const nu = u0 + 0.16, ny = h(s * nu) + 1.9; D.box('metal', nu - 0.105, nu + 0.105, ny - 0.005, ny + 0.205, 0, 0.012, DARKM, 'LRTD'); face(D, 'sign', nu - 0.1, nu + 0.1, ny, ny + 0.2, 0.014, uvOf('num', (s > 0 ? 0 : 8) + (doorNo[s > 0 ? 0 : 1]++ % 8))); } // kapı numarası
     }
   }
 
@@ -278,9 +277,11 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
     const wc = wk === 'plaster' ? tint(pick(PLASTER)) : wk === 'brickd' ? tint(0xffffff).multiplyScalar(1.35) : tint(pick([0xffffff, 0xe8ddd0]));
     const white = C(0xe9e6df), fc = style === 'office' ? C(0x2c3033) : pick([white, white, C(0x4a3626), C(0x33383b)]);
     groundFloor(B, D, w, GH, s, style, wk, wc, o);
+    if (Math.random() < 0.6) { const x = -w / 2, y = h(s * x) + 2.4; B.box('metal', x - 0.29, x + 0.29, y - 0.01, y + 0.36, 0, 0.018, ALU, 'LRTD'); face(B, 'sign', x - 0.28, x + 0.28, y, y + 0.35, 0.02, uvOf('street', Math.random() < 0.7 ? 0 : randi(1, 3))); } // sokak levhası
     const trim = style === 'brick' ? 'stone' : 'plaster', tc = style === 'brick' ? C(0xd9d2c4) : C(0xefebe2);
     // kat silmesi
     B.box(trim, -w / 2, w / 2, GH - 0.14, GH + 0.1, 0, 0.1, tc, 'FTD');
+    let plate = false;
     const nb = Math.max(2, Math.round(w / (style === 'office' ? 3.0 : 3.1))), bw = w / nb;
     if (style === 'office') {
       for (let f = 0; f < nf; f++) { const y = GH + f * fh; B.wall(wk, -w / 2, w / 2, y, y + 0.95, 0.06, wc, o); B.quad(wk, [-w / 2, y + 0.95, 0.06], [w / 2, y + 0.95, 0.06], [w / 2, y + 0.95, -0.2], [-w / 2, y + 0.95, -0.2], [0, 0, w, 0, w, 0.26, 0, 0.26], wc);
@@ -300,10 +301,12 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
         if (style === 'neo') { if (!lite) putMod(D, t ? 'win_l2' : 'win_s2', mt(m, c - 0.1, 0.0)); else B.box('plaster', a - 0.14, b + 0.14, e, e + 0.16, 0, 0.12, tc, 'FTDLR'); }
         else if (t !== 'door') {
           B.box(style === 'brick' ? 'stone' : 'concrete', a - 0.1, b + 0.1, c - 0.09, c, -0.02, 0.1, tc, 'FTDLR'); if (style === 'brick') B.box('stone', a - 0.12, b + 0.12, e, e + 0.24, 0, 0.035, tc, 'FTDLR');
-          if (Math.random() < 0.3 && !balc.some((q) => Math.abs(q - m) < bw + 0.6)) { const ax = m + (Math.random() < 0.5 ? -1 : 1) * 0.12; D.geo(pm.ac0_lo[0], 'ac', mt(ax, c - 0.84, 0.24), C(pick([0xffffff, 0xe8e2d4, 0xcfcabf]))); D.box('metal', ax - 0.38, ax + 0.38, c - 0.88, c - 0.84, 0, 0.44, C(0x8d8d88), 'FLRD'); D.tube('metal', [ax + 0.5, c - 0.6, 0.03], [ax + 0.5, y - 0.2 - (f ? fh * 0.5 : 0), 0.03], 0.018, C(0xd9d5ca), 4); }
+          if (f === 0 && !plate && Math.random() < 0.3 && !balc.some((q) => Math.abs(q - m) < bw + 0.6)) { plate = true; const pw = Math.min(1.7, bw - 0.3), ph = pw / 3.2, py = y + 0.16; B.box('metal', m - pw / 2 - 0.02, m + pw / 2 + 0.02, py - 0.02, py + ph + 0.02, 0, 0.055, DARKM, 'FLRTD'); face(B, 'sign', m - pw / 2, m + pw / 2, py, py + ph, 0.058, uvOf('office', randi(0, N_OFFICE - 1))); }
+          else if (Math.random() < 0.3 && !balc.some((q) => Math.abs(q - m) < bw + 0.6)) { const ax = m + (Math.random() < 0.5 ? -1 : 1) * 0.12; D.geo(pm.ac0_lo[0], 'ac', mt(ax, c - 0.84, 0.24), C(pick([0xffffff, 0xe8e2d4, 0xcfcabf]))); D.box('metal', ax - 0.38, ax + 0.38, c - 0.88, c - 0.84, 0, 0.44, C(0x8d8d88), 'FLRD'); D.tube('metal', [ax + 0.5, c - 0.6, 0.03], [ax + 0.5, y - 0.2 - (f ? fh * 0.5 : 0), 0.03], 0.018, C(0xd9d5ca), 4); }
         }
       }
       for (const c of balc) { const hw = Math.min(bw / 2 - 0.12, 1.45), P = 1.05; B.box('concrete', c - hw, c + hw, y - 0.1, y + 0.07, 0, P, tc, 'FTDLR'); railing(B, D, c - hw + 0.03, c + hw - 0.03, y + 0.05, P - 0.05, B.rs, B.rs === 2 ? C(0x9a9da0) : DARKM);
+        if (!plate && Math.random() < 0.1) { plate = true; const pw = Math.min(1.9, hw * 1.5), ph = pw / 3.2; face(B, 'sign', c - pw / 2, c + pw / 2, y + 0.3, y + 0.3 + ph, P - 0.02, uvOf('rent', randi(0, 1))); }
         if (Math.random() < 0.35) for (let q = 0; q < 3; q++) D.box('metal', c - hw + 0.2 + q * 0.42, c - hw + 0.5 + q * 0.42, y + 0.07, y + 0.3, P - 0.36, P - 0.12, C(0x8c4b30), 'FLRT');
         if (Math.random() < 0.3) { const hy = y + 1.55; D.box('metal', c - hw + 0.1, c + hw - 0.1, hy, hy + 0.015, P - 0.3, P - 0.285, white, 'FT'); let q = c - hw + 0.2; while (q < c + hw - 0.6) { const cw = rand(0.28, 0.55); D.wall('cloth', q, q + cw, hy - rand(0.4, 0.8), hy, P - 0.29, C(pick([0xe9e6e0, 0x8fa3b8, 0xb06a5a, 0xd9c79a, 0x5b6b7a]))); q += cw + rand(0.05, 0.2); } } }
       if (f && style !== 'brick') B.box(trim, -w / 2, w / 2, y - 0.07, y + 0.05, 0, 0.05, style === 'neo' ? tc : wc, 'FTD');
@@ -359,6 +362,9 @@ export function createCity({ scene, tex: T, props, facade, S, lite, aniso, wires
       if (r < 0.18) pt('bench', s * (ROAD_HALF + CURB + 0.7), zz, s > 0 ? -Math.PI / 2 : Math.PI / 2); else if (r < 0.3) pt('hydrant', x, zz, rand(0, 6)); else if (r < 0.48) pt('planter', x + s * 0.1, zz, Math.PI / 2); else if (r < 0.6) pt('can0', x, zz, rand(0, 6), 0.8); else if (r < 0.7) pt('utility', x + s * 0.1, zz, -s * Math.PI / 2);
       if (Math.random() < 0.3) { pt('pot', xw + s * 0.02, zz + 2, rand(0, 6), 0.75); if (Math.random() < 0.6) pt('pot', xw + s * 0.02, zz + 2.7, rand(0, 6), 0.65); } else if (Math.random() < 0.2) { pt('carton', xw - s * 0.05, zz + 2.4, rand(-0.3, 0.3), 0.55); pt('carton', xw - s * 0.02, zz + 3.0, rand(-0.3, 0.3), 0.48); }
     }
+    // trafik işaretleri: kaldırım kenarında, lamba ile ağaç arasında
+    for (const [s, slot] of [[1, randi(0, 2)], [-1, randi(3, 5)]]) { const z = Q - 4 - slot * 8 + (s > 0 ? 2 : -1) - 2, x = s * (ROAD_HALF + CURB + 0.3), yb = h(z) + kh; B.at(mt(x, yb, z)); const POLE = C(0x9a9d9e), q = uvOf('traffic', randi(0, N_TRAFFIC - 1));
+      B.tube('metal', [0, -0.1, 0], [0, 2.85, 0], 0.03, POLE, 7); face(B, 'signcut', -0.3, 0.3, 2.2, 2.8, 0.045, q); B.quad('signcut', [0.3, 2.2, 0.038], [-0.3, 2.2, 0.038], [-0.3, 2.8, 0.038], [0.3, 2.8, 0.038], [q[2], q[1], q[0], q[1], q[0], q[3], q[2], q[3]], C(0x000000)); for (const y of [2.38, 2.6]) D.at(mt(x, yb, z)), D.box('metal', -0.05, 0.05, y, y + 0.03, -0.035, 0.036, POLE, 'BLRTD'); }
     for (let i = 0; i < 2; i++) { const x = (randi(0, 4) - 2) * 2.4 + rand(-0.5, 0.5), z = rand(-Q + 2, Q - 2); L.manhole.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h(z) - 0.012, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(TH, 0, 0)), new THREE.Vector3(1, 1, 1))); }
     const near = new THREE.Group(), away = new THREE.Group(); g.add(near, away);
     for (const n of ['lamp', 'poplar']) { if (!lite) instances(near, n, L[n]); instances(away, n + '_lo', L[n]); delete L[n]; }
