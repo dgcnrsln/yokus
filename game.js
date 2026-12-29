@@ -520,21 +520,6 @@ const Sfx = (() => {
     verb = ctx.createGain(); verb.connect(hp); hp.connect(cv); cv.connect(amb);
     street = ctx.createBiquadFilter(); street.type = 'lowpass'; street.frequency.value = 3200; const dry = ctx.createGain(), snd = ctx.createGain(); dry.gain.value = 1; snd.gain.value = 0.55; street.connect(dry); dry.connect(amb); street.connect(snd); snd.connect(verb);
     near = ctx.createGain(); near.gain.value = 1.6; near.connect(amb); const ns = ctx.createGain(); ns.gain.value = 0.35; near.connect(ns); ns.connect(verb);
-    makeCrowd(R).then((b) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; const g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.035, ctx.currentTime, 1.5); const h = ctx.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = 600; const w = ctx.createGain(); w.gain.value = 0.12; s.connect(h); h.connect(g); g.connect(amb); g.connect(w); w.connect(verb); s.start(); }).catch(() => {});
-  }
-  // kaldırımdaki insan uğultusu: hece hece konuşan 14 ses (ünlü formantlarıyla), sözcükler seçilmez
-  async function makeCrowd(R) {
-    const L = 14, X = 1.5, off = new OfflineAudioContext(2, Math.floor((L + X) * R), R), V = [[730, 1090], [530, 1840], [400, 1920], [570, 840], [440, 1020], [300, 870]];
-    for (let v = 0; v < 14; v++) {
-      const male = v % 2, base = male ? rand(95, 135) : rand(175, 235), o = off.createOscillator(); o.type = 'sawtooth';
-      const e = off.createGain(); e.gain.value = 0; const f1 = off.createBiquadFilter(), f2 = off.createBiquadFilter(), p = off.createStereoPanner ? off.createStereoPanner() : off.createGain(); if (p.pan) p.pan.value = rand(-0.9, 0.9);
-      f1.type = f2.type = 'bandpass'; f1.Q.value = 5; f2.Q.value = 8; const g2 = off.createGain(); g2.gain.value = 0.55; o.connect(e); e.connect(f1); e.connect(f2); f1.connect(p); f2.connect(g2); g2.connect(p); p.connect(off.destination);
-      let t = rand(0, 2); const lv = rand(0.25, 1); while (t < L + X) { const words = randi(4, 13); for (let k = 0; k < words && t < L + X; k++) { const d = rand(0.09, 0.2), q = pick(V), pk = lv * rand(0.4, 1); o.frequency.setTargetAtTime(base * rand(0.88, 1.2) * (1 - k / words * 0.14), t, 0.04); f1.frequency.setTargetAtTime(q[0], t, 0.02); f2.frequency.setTargetAtTime(q[1], t, 0.02); e.gain.setTargetAtTime(pk, t, 0.018); e.gain.setTargetAtTime(pk * 0.12, t + d * 0.65, 0.025); t += d; } e.gain.setTargetAtTime(0, t, 0.05); t += rand(0.6, 3.2); }
-      o.start();
-    }
-    const r = await off.startRendering(), out = ctx.createBuffer(2, Math.floor(L * R), R), x = Math.floor(X * R);
-    for (let c = 0; c < 2; c++) { const a = r.getChannelData(c), b = out.getChannelData(c); let m = 0; for (let i = 0; i < b.length; i++) b[i] = i < x ? a[i] * Math.sqrt(i / x) + a[b.length + i] * Math.sqrt(1 - i / x) : a[i]; for (const y of b) m += y * y; m = 0.2 / Math.sqrt(m / b.length + 1e-9); for (let i = 0; i < b.length; i++) b[i] *= m; }
-    return out;
   }
   // yan sokaktan geçen araç; scooter ise ince motor sesi
   function passBy(scooter) {
@@ -560,7 +545,7 @@ const Sfx = (() => {
     const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.015); g.gain.setValueAtTime(v, t + dur - 0.02); g.gain.linearRampToValueAtTime(0, t + dur); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.02);
   }
   const next = { horn: 4, sparrow: 1.5, gull: 9, dog: 14, tea: 6, bike: 11, shutter: 25, car: 2.5, scooter: 12 };
-  const GAP = { horn: [8, 20], sparrow: [2, 6], gull: [14, 34], dog: [22, 50], tea: [12, 28], bike: [20, 45], shutter: [45, 90], car: [6, 13], scooter: [18, 40] };
+  const GAP = { horn: [8, 20], sparrow: [1.5, 4.5], gull: [14, 34], dog: [22, 50], tea: [12, 28], bike: [20, 45], shutter: [45, 90], car: [4, 8], scooter: [18, 40] };
   function apply() {
     if (!ctx) return;
     const t = ctx.currentTime;
