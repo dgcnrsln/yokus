@@ -350,19 +350,20 @@ function makeBuilding(side, forceD) {
   const si = randi(0, SHOPS.length - 1);
   // tente
   const at = awnTex[randi(0, awnTex.length - 1)].clone(); at.needsUpdate = true; at.repeat.set((D - 1.8) / 1.2, 1);
-  const awn = mk(G.box, MS(0xffffff, { map: at }), 1.7, 0.1, D - 1.8, -side * 0.85, shopH + 0.25, 0);
+  const awn = mk(G.box, MS(0xffffff, { map: at }), 1.25, 0.1, D - 1.8, -side * 0.6, shopH + 0.05, 0);
   awn.rotation.z = side * 0.38; g.add(awn);
-  // düz tabela
+  // düz tabela: alt kenarı tentenin duvardaki üst kenarından (shopH + 0.33) yukarıda başlar
   const sm = MS(0xffffff, { map: signTex[si], roughness: 0.5 });
   const smats2 = side > 0 ? [MAT.dark, sm, MAT.dark, MAT.dark, MAT.dark, MAT.dark] : [sm, MAT.dark, MAT.dark, MAT.dark, MAT.dark, MAT.dark];
   const sw = Math.min(D - 2.4, 7.5);
-  const sign = new THREE.Mesh(G.box, smats2); sign.scale.set(0.16, sw / 4, sw); sign.position.set(-side * 0.12, shopH + 1.25, 0);
+  const sign = new THREE.Mesh(G.box, smats2); sign.scale.set(0.16, sw / 4, sw); sign.position.set(-side * 0.12, shopH + 0.45 + sw / 8, 0);
   g.add(sign);
-  // bayrak tabela (kameraya bakar)
+  // bayrak tabela (kameraya bakar): düz tabelanın üstünde, balkonların yanında ve hep binanın
+  // yokuş aşağı ucunda durur; böylece komşu binanın tabelasıyla da yan yana gelmez
   if (Math.random() < 0.75) {
     const bm = MS(0xffffff, { map: bladeTex[randi(0, SHOPS.length - 1)], roughness: 0.5 });
     const blade = new THREE.Mesh(G.box, [MAT.dark, MAT.dark, MAT.dark, MAT.dark, bm, bm]);
-    blade.scale.set(1.7, 1.06, 0.12); blade.position.set(-side * 1.15, shopH + rand(2.6, 4.2), rand(-D / 3, D / 3));
+    blade.scale.set(1.7, 1.06, 0.12); blade.position.set(-side * 1.15, shopH + rand(3.1, 3.9), rand(D * 0.275 + 0.4, D / 2 - 0.7));
     blade.castShadow = true; g.add(blade);
     g.add(mk(G.box, MAT.pole, 0.5, 0.06, 0.06, -side * 0.2, blade.position.y + 0.56, blade.position.z, false));
   }
@@ -418,7 +419,7 @@ function makeTree() {
   const g = new THREE.Group();
   g.add(mk(G.box, MAT.brick, 1.2, 0.55, 1.2, 0, 0.27, 0));
   g.add(mk(G.cyl8, MAT.trunk, 0.13, 2.4, 0.13, 0, 1.6, 0));
-  const s = rand(0.9, 1.25);
+  const s = rand(0.8, 1.0); // taç, dükkân tentelerine değmeyecek genişlikte
   g.add(mk(G.ico, Math.random() < 0.5 ? MAT.leaf : MAT.leaf2, 1.3 * s, 1.15 * s, 1.3 * s, 0, 3.3, 0));
   g.add(mk(G.ico, MAT.leaf, 0.85 * s, 0.8 * s, 0.85 * s, 0.4, 4.1, 0.2));
   return g;
@@ -449,12 +450,12 @@ for (const side of [-1, 1]) {
   for (let z = 20, i = 0; z > 20 - SPAN; z -= 8, i++) {
     let o = null, x = side * (ROAD_HALF + CURB + 0.55);
     if (i % 3 === 0) o = makeLamp(side);
-    else if (i % 3 === 1) { o = makeTree(); x = side * (ROAD_HALF + CURB + 0.9); }
+    else if (i % 3 === 1) { o = makeTree(); x = side * (ROAD_HALF + CURB + 0.65); }
     else {
       const r = Math.random();
       if (r < 0.3) { o = makeHydrant(); }
       else if (r < 0.6) { o = makeBench(side); x = side * (FRONT - 1.2); }
-      else if (r < 0.75) { o = makeKiosk(); x = side * (FRONT - 1.0); }
+      else if (r < 0.75) { o = makeKiosk(); x = side * (FRONT - 1.3); }
     }
     if (!o) continue;
     o.position.set(x, 0, z + (side > 0 ? 4 : 0));
